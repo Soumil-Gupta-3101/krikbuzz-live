@@ -1,6 +1,6 @@
 import { isBlockedByList } from './blocklist.js';
 
-const MODERATION_TIMEOUT_MS = 2500;
+const MODERATION_TIMEOUT_MS = 8000;
 const MAX_CACHE_ENTRIES = 500;
 
 const MODERATION_SYSTEM_PROMPT =
@@ -46,7 +46,7 @@ export function createModerator({ llm } = {}) {
         user: JSON.stringify({ message: text }),
         timeoutMs: MODERATION_TIMEOUT_MS,
         jsonMode: true,
-        maxTokens: 32,
+        maxTokens: 512,
       });
 
       if (!res?.text) {

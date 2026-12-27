@@ -66,4 +66,34 @@ describe('LLM client', () => {
     });
     expect(await failingLlm.complete({ system: 's', user: 'u' })).toBeNull();
   });
+
+  it('sends reasoning_effort low & max_completion_tokens for gpt-oss-20b and thinkingLevel MINIMAL for gemini-3.5', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 400, text: async () => 'bad request' })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '{"allowed":true}' }] } }] }),
+      });
+
+    const llm = createLlmClient({
+      groqApiKey: 'gsk-test',
+      groqModel: 'openai/gpt-oss-20b',
+      geminiApiKey: 'gemini-test',
+      geminiModel: 'gemini-3.5-flash-lite',
+      fetchFn,
+    });
+
+    const res = await llm.complete({ system: 'sys', user: 'usr', jsonMode: true, maxTokens: 32 });
+    expect(res).toEqual({ text: '{"allowed":true}', provider: 'gemini' });
+
+    const groqBody = JSON.parse(fetchFn.mock.calls[0][1].body);
+    expect(groqBody.reasoning_effort).toBe('low');
+    expect(groqBody.max_completion_tokens).toBeGreaterThanOrEqual(512);
+    expect(groqBody.max_tokens).toBeUndefined();
+
+    const geminiBody = JSON.parse(fetchFn.mock.calls[1][1].body);
+    expect(geminiBody.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'MINIMAL' });
+  });
 });
