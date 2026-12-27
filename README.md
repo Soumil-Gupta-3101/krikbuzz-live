@@ -66,7 +66,7 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 | 1 | Match engine, simulator, match & ball endpoints | Complete (local tests passing) |
 | 2 | WebSocket hub, replay, live scoreboard & feed | Complete (local tests & 50-client load test passing) |
 | 3 | Auth, roles, admin simulate | Complete (local tests passing) |
-| 4 | Over predictions & leaderboard | Pending |
+| 4 | Over predictions & leaderboard | Complete (local tests passing) |
 | 5 | Moderated realtime fan chat | Pending |
 | 6 | AI commentary & Ask the match | Pending |
 | 7 | Hardening, accessibility, load tests, submission | Pending |
@@ -79,3 +79,4 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 | 27 Dec 2026 | Antigravity | Implemented Phase 1 (seeded T20 script, pure match rules/scoreboard, Postgres repos, simulator with recovery/pruning, `/api/matches` read endpoints & tests) | Pending owner review |
 | 27 Dec 2026 | Antigravity | Implemented Phase 2 (WebSocket hub with replay/heartbeat/1kB limit, React live scoreboard & ball feed, auto-reconnect hook, UI states, 50-client load test) | Pending owner review & live link verification |
 | 27 Dec 2026 | Antigravity | Implemented Phase 3 (signup/login, JWT middleware, DB role check, auth rate limit, repeat-safe seeding, admin simulate, Login/header/admin UI & tests) | Pending owner review & live link verification |
+| 27 Dec 2026 | Antigravity | Implemented Phase 4 (prediction rules/routes, engine lock/score/void/reconcile hooks, leaderboard endpoint & WS updates, Predictions/Leaderboard UI & tests) | Pending owner review & live link verification |
