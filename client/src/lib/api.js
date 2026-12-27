@@ -1,10 +1,23 @@
 /**
  * Fetch JSON from an API endpoint and throw a readable error on non-2xx responses.
  * @param {string} url
+ * @param {{ method?: string, body?: unknown, token?: string | null }} [options]
  * @returns {Promise<any>}
  */
-async function requestJson(url) {
-  const res = await fetch(url);
+async function requestJson(url, { method = 'GET', body, token } = {}) {
+  const headers = {};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     throw new Error(data?.error?.message || `Request failed (${res.status})`);
@@ -34,4 +47,34 @@ export function fetchMatch(matchId) {
  */
 export function fetchBalls(matchId, since = 0) {
   return requestJson(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`);
+}
+
+/**
+ * Sign up a new fan account.
+ * @param {{ email: string, password: string, name: string }} payload
+ */
+export function signup(payload) {
+  return requestJson('/api/auth/signup', { method: 'POST', body: payload });
+}
+
+/**
+ * Log in with email and password.
+ * @param {{ email: string, password: string }} payload
+ */
+export function login(payload) {
+  return requestJson('/api/auth/login', { method: 'POST', body: payload });
+}
+
+/**
+ * Admin-only: force simulation of extra balls.
+ * @param {string} matchId
+ * @param {number} count
+ * @param {string} token
+ */
+export function simulateBalls(matchId, count, token) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/simulate`, {
+    method: 'POST',
+    body: { count },
+    token,
+  });
 }

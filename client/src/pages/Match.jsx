@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { fetchBalls, fetchMatch } from '../lib/api.js';
+import { fetchBalls, fetchMatch, simulateBalls } from '../lib/api.js';
+import { useAuth } from '../lib/auth.jsx';
 import { useMatchSocket } from '../lib/useMatchSocket.js';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { BallFeed } from '../components/BallFeed.jsx';
@@ -8,10 +9,13 @@ import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '../componen
 
 export function Match() {
   const { id = 'demo' } = useParams();
+  const { user, token } = useAuth();
   const [snapshot, setSnapshot] = useState(null);
   const [balls, setBalls] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [simulating, setSimulating] = useState(false);
+  const [simError, setSimError] = useState('');
   const [announcement, setAnnouncement] = useState('');
 
   const loadInitial = useCallback(async () => {
@@ -74,6 +78,19 @@ export function Match() {
     onBall: handleWsBall,
   });
 
+  async function handleSimulate() {
+    if (!token) return;
+    setSimulating(true);
+    setSimError('');
+    try {
+      await simulateBalls(id, 1, token);
+    } catch (err) {
+      setSimError(err?.message || 'Unable to simulate ball');
+    } finally {
+      setSimulating(false);
+    }
+  }
+
   if (loading && !snapshot) {
     return <LoadingState rows={3} heightClass="h-32" />;
   }
@@ -134,7 +151,24 @@ export function Match() {
             emptyState={<EmptyState message="Waiting for the first ball" />}
           />
         </div>
-        <aside className="md:col-span-2">
+        <aside className="space-y-4 md:col-span-2">
+          {user?.role === 'admin' && (
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--text)]">Admin Controls</h2>
+                <button
+                  type="button"
+                  disabled={simulating}
+                  onClick={handleSimulate}
+                  className="min-h-[44px] rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-bold text-[var(--primary-text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+                >
+                  {simulating ? 'Simulating…' : 'Simulate ball'}
+                </button>
+              </div>
+              {simError && <p className="mt-2 text-sm text-[var(--error)]">{simError}</p>}
+            </div>
+          )}
+
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
             <h2 className="text-base font-bold text-[var(--text)]">Match Centre</h2>
             <p className="mt-1">
