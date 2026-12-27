@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
+import { createAuthRouter } from './auth/routes.js';
 import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
 import { createMatchRouter } from './match/routes.js';
@@ -13,10 +14,15 @@ const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
 
 /**
  * Create and configure the Express application.
- * @param {{ simulator?: ReturnType<import('./match/simulator.js').createMatchSimulator> }} [deps]
+ * @param {{
+ *   simulator?: ReturnType<import('./match/simulator.js').createMatchSimulator>,
+ *   pool?: import('pg').Pool,
+ *   jwtSecret?: string,
+ *   authLimiter?: import('express').RequestHandler,
+ * }} [deps]
  * @returns {import('express').Express}
  */
-export function createApp({ simulator } = {}) {
+export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, authLimiter } = {}) {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -26,6 +32,10 @@ export function createApp({ simulator } = {}) {
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  if (pool) {
+    app.use('/api/auth', createAuthRouter({ pool, jwtSecret, authLimiter }));
+  }
 
   if (simulator) {
     app.use('/api/matches', createMatchRouter({ simulator }));

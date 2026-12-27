@@ -178,3 +178,63 @@ export async function pruneOldLoops(pool, matchId, currentLoopNo, keepLoops = 10
   );
   return res.rowCount ?? 0;
 }
+
+/**
+ * Create a new user account. Returns null if email already exists.
+ * @param {import('pg').Pool} pool
+ * @param {{ email: string, passwordHash: string, name: string, role?: 'fan' | 'admin' }} user
+ */
+export async function createUser(pool, { email, passwordHash, name, role = 'fan' }) {
+  try {
+    const res = await pool.query(
+      `INSERT INTO users (email, password_hash, name, role)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, email, name, role`,
+      [email.toLowerCase(), passwordHash, name, role],
+    );
+    return res.rows[0];
+  } catch (err) {
+    if (err?.code === '23505') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Find a user by email (case-insensitive via lowercase storage).
+ * @param {import('pg').Pool} pool
+ * @param {string} email
+ */
+export async function findUserByEmail(pool, email) {
+  const res = await pool.query(
+    `SELECT id, email, password_hash, name, role
+     FROM users
+     WHERE email = $1`,
+    [email.toLowerCase()],
+  );
+  if (res.rows.length === 0) return null;
+  const r = res.rows[0];
+  return {
+    id: r.id,
+    email: r.email,
+    passwordHash: r.password_hash,
+    name: r.name,
+    role: r.role,
+  };
+}
+
+/**
+ * Find a user's public profile and role by id.
+ * @param {import('pg').Pool} pool
+ * @param {string} id
+ */
+export async function findUserById(pool, id) {
+  const res = await pool.query(
+    `SELECT id, email, name, role
+     FROM users
+     WHERE id = $1`,
+    [id],
+  );
+  return res.rows[0] ?? null;
+}
