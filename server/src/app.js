@@ -6,15 +6,17 @@ import helmet from 'helmet';
 import { config } from './config.js';
 import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
+import { createMatchRouter } from './match/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
 
 /**
  * Create and configure the Express application.
+ * @param {{ simulator?: ReturnType<import('./match/simulator.js').createMatchSimulator> }} [deps]
  * @returns {import('express').Express}
  */
-export function createApp() {
+export function createApp({ simulator } = {}) {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -24,6 +26,10 @@ export function createApp() {
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  if (simulator) {
+    app.use('/api/matches', createMatchRouter({ simulator }));
+  }
 
   // Unknown /api routes must always return JSON 404, never the React page.
   app.use('/api', (_req, _res, next) => {

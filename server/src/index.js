@@ -1,9 +1,27 @@
 import http from 'node:http';
 import { config } from './config.js';
 import { createApp } from './app.js';
+import { closePool, getPool } from './db/pool.js';
+import { createMatchSimulator } from './match/simulator.js';
 import { log } from './lib/log.js';
 
-const app = createApp();
+/** @type {ReturnType<typeof createMatchSimulator> | undefined} */
+let simulator;
+
+if (config.DATABASE_URL) {
+  const pool = getPool();
+  simulator = createMatchSimulator({
+    pool,
+    seed: config.SIM_SEED,
+    intervalMs: config.BALL_INTERVAL_MS,
+  });
+  await simulator.init();
+  simulator.start();
+} else {
+  log('warn', 'simulator_skipped_no_db');
+}
+
+const app = createApp({ simulator });
 const server = http.createServer(app);
 
 server.listen(config.PORT, () => {
@@ -13,9 +31,11 @@ server.listen(config.PORT, () => {
   });
 });
 
-function shutdown(signal) {
+async function shutdown(signal) {
   log('info', 'server_stopping', { signal });
-  server.close(() => {
+  simulator?.stop();
+  server.close(async () => {
+    await closePool();
     process.exit(0);
   });
 }
