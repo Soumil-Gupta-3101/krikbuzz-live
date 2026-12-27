@@ -47,7 +47,7 @@ export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, auth
   }
 
   if (simulator) {
-    app.use('/api/matches', createMatchRouter({ simulator }));
+    app.use('/api/matches', createMatchRouter({ simulator, pool, jwtSecret }));
   }
 
   // Unknown /api routes must always return JSON 404, never the React page.
