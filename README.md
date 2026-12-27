@@ -7,14 +7,27 @@ A mobile-first, real-time cricket match centre featuring ball-by-ball WebSocket 
 
 ---
 
-## Features
+## Test Logins
 
-- **Real-Time Scoreboard & Ball Feed:** Live runs, wickets, overs, run rate, chase progress bar, active batter/bowler figures, current-over summary, and animated boundary/wicket/result overlays delivered via WebSocket (`/ws`).
-- **Gap-Free Reconnect & Replay:** Clients track the last received sequence number (`seq`) and reconnect with exponential backoff (`?since=<seq>`), receiving all missed deliveries in order before resuming live updates.
-- **Over Predictions & Leaderboard:** Authenticated fans predict run buckets (`0–5`, `6–10`, `11+`) for upcoming overs. Predictions lock at the first ball of the over, score transactionally (`10` pts exact, `3` pts adjacent), and update the top-50 leaderboard in real time.
-- **Moderated Fan Chat:** Real-time match chat with a `5` messages / `10 s` sliding-window rate limit, English and Hindi/Hinglish blocklist filtering, and LLM-based toxicity checks.
-- **Grounded AI Commentary & Ask the Match:** Background batch commentary generation cached in PostgreSQL with numeric verification against ball data and deterministic template fallbacks. The Q&A endpoint classifies user questions into factual intents and computes every statistic directly from stored deliveries.
-- **Offline PWA & Voice Input:** Installable Progressive Web App with a versioned service worker (`sw.js`) for app-shell and match-read caching, local scorecard persistence with offline status indicators, and optional Web Speech API voice input.
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan@gmail.com` | `fan@123` |
+| Admin | `admin@gmail.com` | `admin@123` |
+
+Visitors can also create a new fan account via `/login` (`POST /api/auth/signup`).
+
+---
+
+## Feature Status
+
+| Feature | Status |
+|---|---|
+| Live Scoreboard, Ball-by-Ball Feed & Replay (`/ws?since=`) | Complete |
+| Auth, Role Enforcement (`fan` / `admin`) & Admin Simulate | Complete |
+| Over Predictions, Transactional Scoring & Live Leaderboard | Complete |
+| Moderated Realtime Fan Chat (5 msgs / 10 s, blocklist + AI) | Complete |
+| Grounded AI Commentary Cache & Ask the Match | Complete |
+| Offline PWA, Event Overlays & Voice Ask | Complete |
 
 ---
 
@@ -22,7 +35,7 @@ A mobile-first, real-time cricket match centre featuring ball-by-ball WebSocket 
 
 - **Backend:** Node.js 24 LTS, Express 5, `ws` (WebSockets), `zod`, `helmet`, `jsonwebtoken`, `bcryptjs`
 - **Frontend:** React 19, React Router 8, Vite 8, Tailwind CSS v4
-- **Database:** PostgreSQL (Supabase via session pooler, `pg`) with Row Level Security
+- **Database:** PostgreSQL (Supabase via session pooler, `pg`) with Row Level Security enabled on all tables
 - **AI Providers:** Groq & Google Gemini via native `fetch` (with automatic failover and template fallbacks)
 - **Testing & Formatting:** Vitest, Supertest, Prettier
 
@@ -32,21 +45,15 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the system diagram, data model, and
 
 ## Local Setup
 
-### Prerequisites
-- **Node.js 24 LTS** (`>=24 <25`)
-- A PostgreSQL database (local or Supabase session pooler URI)
-
-### Steps
-1. Install workspace dependencies:
+1. Ensure **Node.js 24 LTS** (`>=24 <25`) is installed, then install dependencies:
    ```bash
    npm ci
    ```
-2. Configure environment variables:
+2. Copy `.env.example` to `.env` and fill in your `DATABASE_URL`, `JWT_SECRET`, seeded account credentials, and optional AI keys:
    ```bash
    cp .env.example .env
    ```
-   Update `.env` with your `DATABASE_URL`, `JWT_SECRET`, seeded account credentials, and optional AI API keys.
-3. Apply the database schema and seed initial data:
+3. Apply the database schema and seed accounts:
    ```bash
    npm run migrate
    npm run seed
@@ -92,20 +99,18 @@ See `.env.example` for reference values.
 
 ---
 
-## Deployment
+## Deployment & Load Verification
 
-Configured for single-service deployment on **Render** with **Supabase PostgreSQL**:
-
-- **Build Command:** `npm ci --include=dev && npm run build`
-- **Start Command:** `npm start`
+- **Render Build Command:** `npm ci --include=dev && npm run build`
+- **Render Start Command:** `npm start`
 - **Health Check Path:** `/api/health`
+- **50-Client Live Load Test (`scripts/load-test.js`):** `0` gaps/duplicates, contiguous reconnect replay, `p50: 331 ms`, `p95: 340 ms`, `max: 341 ms`.
 
 ---
 
-## Load & Reliability Verification
+## AI Usage Log
 
-Verified against the live deployment (`wss://krikbuzz-live-ln3k.onrender.com/ws?matchId=demo`) using `scripts/load-test.js`:
-
-- **Concurrency:** 50 simultaneous WebSocket clients receiving live deliveries
-- **Integrity:** 0 missed balls, 0 duplicate deliveries, contiguous `seq` across reconnect replay
-- **End-to-End Delivery Latency:** `p50: 331 ms`, `p95: 340 ms`, `max: 341 ms`
+| Tool | Scope | Owner Verification |
+|---|---|---|
+| Antigravity | Backend/frontend scaffolding, tests, and documentation drafting | Reviewed diffs, verified Supabase RLS, tested live endpoints & load test |
+| Google Stitch | UI layout mockups and cricket app icon SVG | Reviewed previews and verified light broadcast theme & icon export |

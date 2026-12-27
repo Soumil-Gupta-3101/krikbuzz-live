@@ -117,6 +117,29 @@ describe('template commentary and number grounding', () => {
     expect(fallback).toContain('FOUR!');
   });
 
+  it('normalizes ambiguous "X runs, Y wickets" phrasing into "Team score X/Y" without AI calls', async () => {
+    const script = generateMatchScript('wording-test-seed');
+    const pool = {
+      async query(sql) {
+        if (sql.includes('SELECT script_index')) {
+          return {
+            rows: [{ script_index: 0, text: 'Neeraj Hegde remains on strike, 104 runs, 2 wickets.' }],
+          };
+        }
+        return { rows: [] };
+      },
+    };
+    const service = createCommentaryService({ pool, llm: undefined, script });
+    await service.init();
+    const line = service.getCommentary({
+      ...sampleBall,
+      scriptIndex: 0,
+      scoreRuns: 104,
+      scoreWickets: 2,
+    });
+    expect(line).toBe('Neeraj Hegde remains on strike — Team score 104/2.');
+  });
+
   it('makes zero new AI calls in loop 2 and after restart/pruning, and falls back to templates on 429', async () => {
     const script = generateMatchScript('two-loop-seed');
     const ballRows = [];

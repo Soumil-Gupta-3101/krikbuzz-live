@@ -123,6 +123,24 @@ export function createCommentaryService({ pool, llm, script, intervalMs = JOB_IN
   }
 
   /**
+   * Normalize ambiguous ", X runs, Y wickets" phrasing into "— Team score X/Y"
+   * so cached AI lines clearly distinguish team score from batter stats.
+   * @param {string} text
+   * @param {any} ball
+   * @returns {string}
+   */
+  function normalizeScoreWording(text, ball) {
+    const pattern = new RegExp(
+      `,?\\s*\\b${ball.scoreRuns}\\s+runs?,\\s*${ball.scoreWickets}\\s+wickets?\\.?`,
+      'i',
+    );
+    if (pattern.test(text)) {
+      return text.replace(pattern, ` — Team score ${ball.scoreRuns}/${ball.scoreWickets}.`);
+    }
+    return text;
+  }
+
+  /**
    * Return cached AI commentary if available, otherwise deterministic template.
    * Synchronous and non-blocking.
    * @param {any} ball
@@ -131,7 +149,7 @@ export function createCommentaryService({ pool, llm, script, intervalMs = JOB_IN
   function getCommentary(ball) {
     const cached = cache.get(ball.scriptIndex);
     if (cached && isCommentaryGrounded(cached, ball)) {
-      return cached;
+      return normalizeScoreWording(cached, ball);
     }
     return formatTemplateCommentary(ball);
   }
@@ -169,7 +187,7 @@ export function createCommentaryService({ pool, llm, script, intervalMs = JOB_IN
 
       const res = await llm.complete({
         system:
-          'You are a concise cricket commentator. For each ball object, write one exciting sentence (max 180 chars) using ONLY the names and numbers present in that ball object. Do not invent any new numbers (no strike rates, speeds, or career totals). Return ONLY JSON: {"lines":[{"index":0,"text":"..."}]}.',
+          'You are a concise cricket commentator. For each ball object, write one exciting sentence (max 180 chars) using ONLY the names and numbers present in that ball object. Format the team score as "Team score X/Y" (never "X runs, Y wickets" after a batter name). Do not invent any new numbers. Return ONLY JSON: {"lines":[{"index":0,"text":"..."}]}.',
         user: JSON.stringify(payload),
         timeoutMs: 8000,
         jsonMode: true,
