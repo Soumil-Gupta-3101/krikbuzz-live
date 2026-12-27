@@ -1,7 +1,8 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { signAuthToken } from '../src/auth/routes.js';
+import { createModerator } from '../src/chat/moderation.js';
 
 function createMemoryChatPool() {
   const messages = [];
@@ -86,5 +87,74 @@ describe('chat API and rate limit', () => {
       .send({ text: 'msg 6' });
     expect(sixth.status).toBe(429);
     expect(sixth.body.error.code).toBe('RATE_LIMITED');
+  });
+
+  it('blocks English and Hindi/Hinglish abuse with 422 without storing or broadcasting', async () => {
+    const pool = createMemoryChatPool();
+    const onChatMessage = vi.fn();
+    const llm = { complete: vi.fn().mockResolvedValue({ text: '{"allowed":true}' }) };
+    const moderateMessage = createModerator({ llm });
+
+    const app = createApp({
+      pool,
+      simulator: /** @type {any} */ ({ getSnapshot: () => ({}), getBallsSince: () => [] }),
+      jwtSecret,
+      moderateMessage,
+      onChatMessage,
+    });
+    const token = signAuthToken({ id: 'fan-abuse', role: 'fan' }, jwtSecret);
+
+    const eng = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'You are an asshole' });
+    expect(eng.status).toBe(422);
+    expect(eng.body.error.code).toBe('CHAT_BLOCKED');
+
+    const hinglish = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'kya chutiya bowling hai' });
+    expect(hinglish.status).toBe(422);
+
+    expect(pool.messages).toHaveLength(0);
+    expect(onChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('blocks LLM-flagged abuse with 422 and falls back to blocklist during AI outage', async () => {
+    const pool = createMemoryChatPool();
+    const onChatMessage = vi.fn();
+    const llm = {
+      complete: vi
+        .fn()
+        .mockResolvedValueOnce({ text: '{"allowed":false}' })
+        .mockRejectedValueOnce(new Error('AI outage')),
+    };
+    const moderateMessage = createModerator({ llm });
+
+    const app = createApp({
+      pool,
+      simulator: /** @type {any} */ ({ getSnapshot: () => ({}), getBallsSince: () => [] }),
+      jwtSecret,
+      moderateMessage,
+      onChatMessage,
+    });
+    const token = signAuthToken({ id: 'fan-llm', role: 'fan' }, jwtSecret);
+
+    // Subtle abuse caught by LLM -> 422
+    const subtle = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'subtle toxic threat' });
+    expect(subtle.status).toBe(422);
+    expect(onChatMessage).not.toHaveBeenCalled();
+
+    // During AI outage, clean message is allowed (201) and broadcast
+    const clean = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ text: 'Great match!' });
+    expect(clean.status).toBe(201);
+    expect(onChatMessage).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,6 +5,8 @@ import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
 import { createAuthRouter } from './auth/routes.js';
+import { createLlmClient } from './ai/llm.js';
+import { createModerator } from './chat/moderation.js';
 import { createChatRouter } from './chat/routes.js';
 import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
@@ -65,9 +67,10 @@ export function createApp({
         createPredictionRouter({ pool, simulator, jwtSecret }),
       );
       app.use('/api/matches/:id/leaderboard', createLeaderboardRouter({ pool }));
+      const moderator = moderateMessage ?? createModerator({ llm: createLlmClient() });
       app.use(
         '/api/matches/:id/chat',
-        createChatRouter({ pool, jwtSecret, moderateMessage, onChatMessage }),
+        createChatRouter({ pool, jwtSecret, moderateMessage: moderator, onChatMessage }),
       );
     }
   }
