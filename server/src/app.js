@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
 import { createAuthRouter } from './auth/routes.js';
+import { createAskRouter } from './ai/ask.js';
 import { createLlmClient } from './ai/llm.js';
 import { createModerator } from './chat/moderation.js';
 import { createChatRouter } from './chat/routes.js';
@@ -26,6 +27,7 @@ const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
  *   authLimiter?: import('express').RequestHandler,
  *   moderateMessage?: (text: string) => Promise<{ allowed: boolean, reason?: string }>,
  *   onChatMessage?: (message: any) => void,
+ *   llm?: { complete: Function },
  * }} [deps]
  * @returns {import('express').Express}
  */
@@ -36,6 +38,7 @@ export function createApp({
   authLimiter,
   moderateMessage,
   onChatMessage,
+  llm,
 } = {}) {
   const app = express();
 
@@ -59,15 +62,21 @@ export function createApp({
     app.use('/api/auth', createAuthRouter({ pool, jwtSecret, authLimiter: limiter }));
   }
 
+  const sharedLlm = llm ?? createLlmClient();
+
   if (simulator) {
     app.use('/api/matches', createMatchRouter({ simulator, pool, jwtSecret }));
+    app.use(
+      '/api/matches/:id/ask',
+      createAskRouter({ simulator, jwtSecret, llm: sharedLlm }),
+    );
     if (pool) {
       app.use(
         '/api/matches/:id/predictions',
         createPredictionRouter({ pool, simulator, jwtSecret }),
       );
       app.use('/api/matches/:id/leaderboard', createLeaderboardRouter({ pool }));
-      const moderator = moderateMessage ?? createModerator({ llm: createLlmClient() });
+      const moderator = moderateMessage ?? createModerator({ llm: sharedLlm });
       app.use(
         '/api/matches/:id/chat',
         createChatRouter({ pool, jwtSecret, moderateMessage: moderator, onChatMessage }),
