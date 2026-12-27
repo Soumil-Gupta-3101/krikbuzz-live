@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Burnt-orange rounded square background -->
+  <rect x="0" y="0" width="512" height="512" rx="112" ry="112" fill="#C2410C"/>
+
+  <!-- Subtle pitch-green circular emblem backdrop (generous safe-zone padding) -->
+  <circle cx="256" cy="256" r="144" fill="#15803D"/>
+
+  <!-- Three crisp cream cricket stumps -->
+  <g fill="#FFF8EE">
+    <rect x="192" y="154" width="22" height="176" rx="11"/>
+    <rect x="245" y="144" width="22" height="186" rx="11"/>
+    <rect x="298" y="154" width="22" height="176" rx="11"/>
+  </g>
+
+  <!-- Gold bails -->
+  <g fill="#FACC15">
+    <rect x="190" y="136" width="56" height="14" rx="7" transform="rotate(-6 218 143)"/>
+    <rect x="266" y="136" width="56" height="14" rx="7" transform="rotate(6 294 143)"/>
+  </g>
+
+  <!-- Bold cricket ball in foreground with burnt-orange separation halo -->
+  <circle cx="256" cy="304" r="64" fill="#FFF8EE" stroke="#C2410C" stroke-width="14"/>
+
+  <!-- Cricket ball seam (curved burnt-orange stitch lines) -->
+  <g fill="none" stroke="#C2410C" stroke-linecap="round">
+    <path d="M 216 262 Q 256 304 216 346" stroke-width="8"/>
+    <path d="M 296 262 Q 256 304 296 346" stroke-width="8"/>
+    <!-- Stitch dashes -->
+    <path d="M 228 272 L 236 266 M 237 288 L 246 284 M 237 320 L 246 324 M 228 336 L 236 342" stroke-width="5"/>
+    <path d="M 284 272 L 276 266 M 275 288 L 266 284 M 275 320 L 266 324 M 284 336 L 276 342" stroke-width="5"/>
+  </g>
+
+  <!-- Gold accent spark on ball -->
+  <circle cx="256" cy="304" r="8" fill="#FACC15"/>
+</svg>

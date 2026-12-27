@@ -81,9 +81,6 @@ export function Match() {
   const [announcement, setAnnouncement] = useState('');
   const [broadcastEvent, setBroadcastEvent] = useState(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
-  const [isOfflineMode, setIsOfflineMode] = useState(() =>
-    typeof navigator !== 'undefined' ? !navigator.onLine : false,
-  );
 
   // Track initial seq so effects never fire on initial load or replay.
   const initialSeqRef = useRef(null);
@@ -106,7 +103,6 @@ export function Match() {
       setBalls(sortedDesc);
       setLeaderboard(lbData.leaderboard ?? []);
       setChatMessages(chatData.messages ?? []);
-      setIsOfflineMode(false);
       setLastUpdatedAt(saveOfflineMatch(id, { snapshot: matchData, balls: sortedDesc }));
     } catch (err) {
       const cached = loadOfflineMatch(id);
@@ -115,7 +111,6 @@ export function Match() {
         setSnapshot(cached.snapshot);
         setBalls(cached.balls ?? []);
         setLastUpdatedAt(cached.savedAt);
-        setIsOfflineMode(true);
       } else {
         setError(err?.message || 'Unable to load match');
       }
@@ -163,7 +158,6 @@ export function Match() {
     });
 
     if (isNew && updatedSnapshot) {
-      setIsOfflineMode(false);
       setLastUpdatedAt(
         saveOfflineMatch(id, {
           snapshot: updatedSnapshot,
@@ -257,14 +251,6 @@ export function Match() {
     onBall: handleWsBall,
     onEvent: handleWsEvent,
   });
-
-  useEffect(() => {
-    if (wsStatus === 'connected') {
-      setIsOfflineMode(false);
-    } else if (wsStatus === 'reconnecting' && typeof navigator !== 'undefined' && !navigator.onLine) {
-      setIsOfflineMode(true);
-    }
-  }, [wsStatus]);
 
   async function handleSimulate() {
     if (!token) return;
@@ -399,18 +385,22 @@ export function Match() {
           />
           {wsStatus === 'connected'
             ? 'Live connected'
-            : wsStatus === 'reconnecting'
-              ? 'Reconnecting…'
-              : 'Connecting…'}
+            : wsStatus === 'offline'
+              ? 'Offline'
+              : wsStatus === 'reconnecting'
+                ? 'Reconnecting…'
+                : 'Connecting…'}
         </span>
       </div>
 
-      {(isOfflineMode || wsStatus === 'reconnecting') && (
+      {(wsStatus === 'offline' || wsStatus === 'reconnecting') && (
         <OfflineBanner
           message={
-            isOfflineMode || lastUpdatedAt
+            wsStatus === 'offline'
               ? `Offline, last updated ${formatSavedTime(lastUpdatedAt)}`
-              : 'Reconnecting… Live feed stays visible and will catch up.'
+              : lastUpdatedAt
+                ? `Reconnecting… last updated ${formatSavedTime(lastUpdatedAt)}`
+                : 'Reconnecting… Live feed stays visible and will catch up.'
           }
         />
       )}
@@ -419,7 +409,7 @@ export function Match() {
         match={snapshot.match}
         score={snapshot.score}
         innings={currentInnings}
-        isOffline={isOfflineMode || wsStatus === 'reconnecting'}
+        connectionStatus={wsStatus}
       />
 
       {user?.role === 'admin' && (

@@ -7,13 +7,16 @@ const EXAMPLE_QUESTIONS = [
   'What is the current run rate?',
 ];
 
+const SILENCE_DEBOUNCE_MS = 1500;
+
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined') return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
 /**
- * Ask the match Q&A panel with optional Web Speech API voice input.
+ * Ask the match Q&A panel with Web Speech API voice input
+ * (interim live preview + 1.5 s silence debounce, single submit).
  * @param {{
  *   isSignedIn: boolean,
  *   onAsk: (question: string) => Promise<{ answer: string }>,
@@ -25,13 +28,25 @@ export function Ask({ isSignedIn, onAsk }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [listening, setListening] = useState(false);
+
   const recognitionRef = useRef(null);
+  const silenceTimerRef = useRef(null);
+  const latestTranscriptRef = useRef('');
+  const submittedRef = useRef(false);
 
   const SpeechRecognitionCtor = getSpeechRecognitionCtor();
   const errorId = 'ask-input-error';
 
+  function clearSilenceTimer() {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+  }
+
   useEffect(() => {
     return () => {
+      clearSilenceTimer();
       try {
         recognitionRef.current?.abort();
       } catch {
@@ -56,6 +71,22 @@ export function Ask({ isSignedIn, onAsk }) {
     }
   }
 
+  function finalizeVoice() {
+    clearSilenceTimer();
+    setListening(false);
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    const text = latestTranscriptRef.current.trim();
+    if (text && !submittedRef.current) {
+      submittedRef.current = true;
+      latestTranscriptRef.current = '';
+      submitQuestion(text);
+    }
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
     submitQuestion(question);
@@ -63,28 +94,53 @@ export function Ask({ isSignedIn, onAsk }) {
 
   function handleVoiceClick() {
     if (!SpeechRecognitionCtor || submitting) return;
+
     if (listening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setListening(false);
+      finalizeVoice();
       return;
     }
 
     setError('');
+    latestTranscriptRef.current = '';
+    submittedRef.current = false;
+
     try {
       const recognition = new SpeechRecognitionCtor();
       recognition.lang = 'en-IN';
-      recognition.interimResults = false;
+      recognition.continuous = true;
+      recognition.interimResults = true;
       recognition.maxAlternatives = 1;
       recognitionRef.current = recognition;
 
       recognition.onstart = () => setListening(true);
-      recognition.onend = () => setListening(false);
+
+      recognition.onresult = (event) => {
+        let finalPart = '';
+        let interimPart = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          const piece = event.results[i][0]?.transcript ?? '';
+          if (event.results[i].isFinal) {
+            finalPart += `${piece} `;
+          } else {
+            interimPart += piece;
+          }
+        }
+        const combined = `${finalPart}${interimPart}`.trim();
+        if (combined) {
+          latestTranscriptRef.current = combined;
+          setQuestion(combined);
+        }
+
+        clearSilenceTimer();
+        silenceTimerRef.current = setTimeout(() => {
+          finalizeVoice();
+        }, SILENCE_DEBOUNCE_MS);
+      };
+
       recognition.onerror = (event) => {
+        clearSilenceTimer();
         setListening(false);
+        if (event?.error === 'aborted') return;
         if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
           setError('Microphone permission denied. You can still type your question.');
         } else if (event?.error === 'no-speech') {
@@ -95,16 +151,21 @@ export function Ask({ isSignedIn, onAsk }) {
           setError('Voice input unavailable. Please type your question.');
         }
       };
-      recognition.onresult = (event) => {
-        const transcript = event?.results?.[0]?.[0]?.transcript?.trim() ?? '';
-        if (transcript) {
-          setQuestion(transcript);
-          submitQuestion(transcript);
+
+      recognition.onend = () => {
+        clearSilenceTimer();
+        setListening(false);
+        const text = latestTranscriptRef.current.trim();
+        if (text && !submittedRef.current) {
+          submittedRef.current = true;
+          latestTranscriptRef.current = '';
+          submitQuestion(text);
         }
       };
 
       recognition.start();
     } catch {
+      clearSilenceTimer();
       setListening(false);
       setError('Voice input unavailable. Please type your question.');
     }
@@ -157,7 +218,7 @@ export function Ask({ isSignedIn, onAsk }) {
                 maxLength={200}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask about score, batters, bowlers…"
+                placeholder={listening ? 'Listening… speak your question' : 'Ask about score, batters, bowlers…'}
                 aria-describedby={error ? errorId : undefined}
                 className={`min-w-0 flex-1 rounded-xl border bg-[var(--surface-2)] px-3 py-2 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
                   error ? 'border-[var(--wicket)]' : 'border-[var(--border)]'
@@ -169,7 +230,7 @@ export function Ask({ isSignedIn, onAsk }) {
                   onClick={handleVoiceClick}
                   disabled={submitting}
                   aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
-                  title={listening ? 'Listening… click to stop' : 'Ask by voice'}
+                  title={listening ? 'Listening… click to submit now' : 'Ask by voice'}
                   className={`min-h-[44px] shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
                     listening
                       ? 'border-[var(--wicket)] bg-[var(--wicket)] text-white'
