@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { createAuthRouter } from './auth/routes.js';
 import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
+import { createRateLimitMiddleware } from './lib/rateLimit.js';
 import { createMatchRouter } from './match/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,15 @@ export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, auth
   });
 
   if (pool) {
-    app.use('/api/auth', createAuthRouter({ pool, jwtSecret, authLimiter }));
+    const limiter =
+      authLimiter ??
+      createRateLimitMiddleware({
+        maxRequests: 30,
+        windowMs: 60_000,
+        keyFn: (req) => req.ip || 'unknown',
+        message: 'Too many authentication attempts, please wait a minute',
+      });
+    app.use('/api/auth', createAuthRouter({ pool, jwtSecret, authLimiter: limiter }));
   }
 
   if (simulator) {

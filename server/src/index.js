@@ -10,12 +10,14 @@ import { log } from './lib/log.js';
 let simulator;
 /** @type {ReturnType<typeof createWsHub> | undefined} */
 let hub;
+/** @type {import('pg').Pool | undefined} */
+let pool;
 
 const app = createApp();
 const server = http.createServer(app);
 
 if (config.DATABASE_URL) {
-  const pool = getPool();
+  pool = getPool();
   simulator = createMatchSimulator({
     pool,
     seed: config.SIM_SEED,
@@ -31,8 +33,8 @@ if (config.DATABASE_URL) {
   log('warn', 'simulator_skipped_no_db');
 }
 
-// Re-mount app with simulator now that simulator is initialized
-const wiredApp = createApp({ simulator });
+// Re-mount app with simulator and pool now that they are initialized
+const wiredApp = createApp({ simulator, pool, jwtSecret: config.JWT_SECRET });
 server.removeAllListeners('request');
 server.on('request', wiredApp);
 
