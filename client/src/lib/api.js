@@ -131,3 +131,17 @@ export function sendChatMessage(matchId, text, token) {
     token,
   });
 }
+
+/**
+ * Ask a factual question about the match.
+ * @param {string} matchId
+ * @param {string} question
+ * @param {string} token
+ */
+export function askMatch(matchId, question, token) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+    method: 'POST',
+    body: { question },
+    token,
+  });
+}

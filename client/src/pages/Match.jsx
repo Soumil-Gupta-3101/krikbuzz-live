@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
+  askMatch,
   createPrediction,
   fetchBalls,
   fetchChat,
@@ -17,6 +18,7 @@ import { BallFeed } from '../components/BallFeed.jsx';
 import { Predictions } from '../components/Predictions.jsx';
 import { Leaderboard } from '../components/Leaderboard.jsx';
 import { Chat } from '../components/Chat.jsx';
+import { Ask } from '../components/Ask.jsx';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '../components/States.jsx';
 
 export function Match() {
@@ -173,6 +175,11 @@ export function Match() {
     }
   }
 
+  async function handleAsk(question) {
+    if (!token) return { answer: '' };
+    return askMatch(id, question, token);
+  }
+
   if (loading && !snapshot) {
     return <LoadingState rows={3} heightClass="h-32" />;
   }
@@ -194,6 +201,7 @@ export function Match() {
   const sideTabs = [
     { id: 'predict', label: 'Predict' },
     { id: 'chat', label: 'Chat' },
+    { id: 'ask', label: 'Ask' },
     { id: 'ranks', label: 'Ranks' },
   ];
 
@@ -201,6 +209,7 @@ export function Match() {
     { id: 'feed', label: 'Feed' },
     { id: 'predict', label: 'Predict' },
     { id: 'chat', label: 'Chat' },
+    { id: 'ask', label: 'Ask' },
     { id: 'ranks', label: 'Ranks' },
   ];
 
@@ -308,6 +317,9 @@ export function Match() {
               onSend={handleSendChat}
             />
           )}
+          {mobileTab === 'ask' && (
+            <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />
+          )}
           {mobileTab === 'ranks' && (
             <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
           )}
@@ -356,6 +368,9 @@ export function Match() {
               isSignedIn={Boolean(user)}
               onSend={handleSendChat}
             />
+          )}
+          {activeTab === 'ask' && (
+            <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />
           )}
           {activeTab === 'ranks' && (
             <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
