@@ -3,9 +3,11 @@ import { Link, useParams } from 'react-router';
 import {
   createPrediction,
   fetchBalls,
+  fetchChat,
   fetchLeaderboard,
   fetchMatch,
   fetchMyPredictions,
+  sendChatMessage,
   simulateBalls,
 } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -14,6 +16,7 @@ import { Scoreboard } from '../components/Scoreboard.jsx';
 import { BallFeed } from '../components/BallFeed.jsx';
 import { Predictions } from '../components/Predictions.jsx';
 import { Leaderboard } from '../components/Leaderboard.jsx';
+import { Chat } from '../components/Chat.jsx';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '../components/States.jsx';
 
 export function Match() {
@@ -23,6 +26,7 @@ export function Match() {
   const [balls, setBalls] = useState([]);
   const [myPredictions, setMyPredictions] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [activeTab, setActiveTab] = useState('predict');
   const [mobileTab, setMobileTab] = useState('feed');
   const [toast, setToast] = useState('');
@@ -36,15 +40,17 @@ export function Match() {
     setLoading(true);
     setError(null);
     try {
-      const [matchData, ballsData, lbData] = await Promise.all([
+      const [matchData, ballsData, lbData, chatData] = await Promise.all([
         fetchMatch(id),
         fetchBalls(id, 0),
         fetchLeaderboard(id),
+        fetchChat(id),
       ]);
       setSnapshot(matchData);
       const sortedDesc = [...(ballsData.balls ?? [])].sort((a, b) => b.seq - a.seq);
       setBalls(sortedDesc);
       setLeaderboard(lbData.leaderboard ?? []);
+      setChatMessages(chatData.messages ?? []);
     } catch (err) {
       setError(err?.message || 'Unable to load match');
     } finally {
@@ -111,6 +117,11 @@ export function Match() {
             .then((data) => setMyPredictions(data.predictions ?? []))
             .catch(() => {});
         }
+      } else if (msg.type === 'chat' && msg.message) {
+        setChatMessages((prev) => {
+          if (prev.some((m) => m.id === msg.message.id)) return prev;
+          return [...prev, msg.message].slice(-100);
+        });
       }
     },
     [id, token],
@@ -151,6 +162,17 @@ export function Match() {
     }
   }
 
+  async function handleSendChat(text) {
+    if (!token) return;
+    const res = await sendChatMessage(id, text, token);
+    if (res?.message) {
+      setChatMessages((prev) => {
+        if (prev.some((m) => m.id === res.message.id)) return prev;
+        return [...prev, res.message].slice(-100);
+      });
+    }
+  }
+
   if (loading && !snapshot) {
     return <LoadingState rows={3} heightClass="h-32" />;
   }
@@ -171,12 +193,14 @@ export function Match() {
 
   const sideTabs = [
     { id: 'predict', label: 'Predict' },
+    { id: 'chat', label: 'Chat' },
     { id: 'ranks', label: 'Ranks' },
   ];
 
   const mobileTabs = [
     { id: 'feed', label: 'Feed' },
     { id: 'predict', label: 'Predict' },
+    { id: 'chat', label: 'Chat' },
     { id: 'ranks', label: 'Ranks' },
   ];
 
@@ -277,6 +301,13 @@ export function Match() {
               onPredict={handlePredict}
             />
           )}
+          {mobileTab === 'chat' && (
+            <Chat
+              messages={chatMessages}
+              isSignedIn={Boolean(user)}
+              onSend={handleSendChat}
+            />
+          )}
           {mobileTab === 'ranks' && (
             <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
           )}
@@ -317,6 +348,13 @@ export function Match() {
               predictions={myPredictions}
               isSignedIn={Boolean(user)}
               onPredict={handlePredict}
+            />
+          )}
+          {activeTab === 'chat' && (
+            <Chat
+              messages={chatMessages}
+              isSignedIn={Boolean(user)}
+              onSend={handleSendChat}
             />
           )}
           {activeTab === 'ranks' && (

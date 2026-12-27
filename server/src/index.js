@@ -50,7 +50,14 @@ if (config.DATABASE_URL) {
 }
 
 // Re-mount app with simulator and pool now that they are initialized
-const wiredApp = createApp({ simulator, pool, jwtSecret: config.JWT_SECRET });
+const wiredApp = createApp({
+  simulator,
+  pool,
+  jwtSecret: config.JWT_SECRET,
+  onChatMessage: (message) => {
+    hub?.broadcast(message.matchId, { type: 'chat', message });
+  },
+});
 server.removeAllListeners('request');
 server.on('request', wiredApp);
 

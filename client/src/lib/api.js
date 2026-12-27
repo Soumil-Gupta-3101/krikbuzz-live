@@ -109,3 +109,25 @@ export function createPrediction(matchId, payload, token) {
 export function fetchLeaderboard(matchId) {
   return requestJson(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`);
 }
+
+/**
+ * Fetch last 50 chat messages for a match.
+ * @param {string} matchId
+ */
+export function fetchChat(matchId) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/chat`);
+}
+
+/**
+ * Post a chat message to a match.
+ * @param {string} matchId
+ * @param {string} text
+ * @param {string} token
+ */
+export function sendChatMessage(matchId, text, token) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
+    method: 'POST',
+    body: { text },
+    token,
+  });
+}
