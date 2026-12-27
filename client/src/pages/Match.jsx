@@ -13,6 +13,7 @@ import {
 } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useMatchSocket } from '../lib/useMatchSocket.js';
+import { formatSavedTime, loadOfflineMatch, saveOfflineMatch } from '../lib/offlineCache.js';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { ThisOver } from '../components/ThisOver.jsx';
 import { PlayerCards } from '../components/PlayerCards.jsx';
@@ -79,6 +80,10 @@ export function Match() {
   const [simError, setSimError] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const [broadcastEvent, setBroadcastEvent] = useState(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [isOfflineMode, setIsOfflineMode] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
 
   // Track initial seq so effects never fire on initial load or replay.
   const initialSeqRef = useRef(null);
@@ -101,8 +106,19 @@ export function Match() {
       setBalls(sortedDesc);
       setLeaderboard(lbData.leaderboard ?? []);
       setChatMessages(chatData.messages ?? []);
+      setIsOfflineMode(false);
+      setLastUpdatedAt(saveOfflineMatch(id, { snapshot: matchData, balls: sortedDesc }));
     } catch (err) {
-      setError(err?.message || 'Unable to load match');
+      const cached = loadOfflineMatch(id);
+      if (cached) {
+        initialSeqRef.current = cached.snapshot.lastSeq ?? 0;
+        setSnapshot(cached.snapshot);
+        setBalls(cached.balls ?? []);
+        setLastUpdatedAt(cached.savedAt);
+        setIsOfflineMode(true);
+      } else {
+        setError(err?.message || 'Unable to load match');
+      }
     } finally {
       setLoading(false);
     }
@@ -124,23 +140,37 @@ export function Match() {
 
   const handleWsBall = useCallback((ball) => {
     let isNew = false;
+    let updatedSnapshot = null;
+    let updatedBalls = null;
     setBalls((prev) => {
       if (prev.some((b) => b.seq === ball.seq)) return prev;
       isNew = true;
-      return [ball, ...prev].slice(0, 100);
+      updatedBalls = [ball, ...prev].slice(0, 100);
+      return updatedBalls;
     });
 
     setSnapshot((prev) => {
       if (!prev) return prev;
       if (ball.seq <= (prev.lastSeq ?? 0)) return prev;
-      return {
+      updatedSnapshot = {
         ...prev,
         score: ball.score,
         batters: Array.isArray(ball.batters) && ball.batters.length > 0 ? ball.batters : prev.batters,
         bowler: ball.bowler && typeof ball.bowler === 'object' ? ball.bowler : prev.bowler,
         lastSeq: ball.seq,
       };
+      return updatedSnapshot;
     });
+
+    if (isNew && updatedSnapshot) {
+      setIsOfflineMode(false);
+      setLastUpdatedAt(
+        saveOfflineMatch(id, {
+          snapshot: updatedSnapshot,
+          balls: updatedBalls ?? [],
+        }),
+      );
+    }
 
     const isLiveNew =
       initialSeqRef.current !== null && ball.seq > initialSeqRef.current;
@@ -227,6 +257,14 @@ export function Match() {
     onBall: handleWsBall,
     onEvent: handleWsEvent,
   });
+
+  useEffect(() => {
+    if (wsStatus === 'connected') {
+      setIsOfflineMode(false);
+    } else if (wsStatus === 'reconnecting' && typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOfflineMode(true);
+    }
+  }, [wsStatus]);
 
   async function handleSimulate() {
     if (!token) return;
@@ -367,12 +405,21 @@ export function Match() {
         </span>
       </div>
 
-      {wsStatus === 'reconnecting' && <OfflineBanner />}
+      {(isOfflineMode || wsStatus === 'reconnecting') && (
+        <OfflineBanner
+          message={
+            isOfflineMode || lastUpdatedAt
+              ? `Offline, last updated ${formatSavedTime(lastUpdatedAt)}`
+              : 'Reconnecting… Live feed stays visible and will catch up.'
+          }
+        />
+      )}
 
       <Scoreboard
         match={snapshot.match}
         score={snapshot.score}
         innings={currentInnings}
+        isOffline={isOfflineMode || wsStatus === 'reconnecting'}
       />
 
       {user?.role === 'admin' && (

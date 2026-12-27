@@ -31,9 +31,10 @@ export function TeamBadge({ name, variant }) {
  *   match: { id: string, title: string, teamA: string, teamB: string, status: string },
  *   score: { runs: number, wickets: number, overs: string, runRate: number, target: number | null },
  *   innings?: number,
+ *   isOffline?: boolean,
  * }} props
  */
-export function Scoreboard({ match, score, innings = 1 }) {
+export function Scoreboard({ match, score, innings = 1, isOffline = false }) {
   const hasTarget = score?.target !== null && score?.target !== undefined;
   const runsNeeded = hasTarget ? Math.max(0, score.target - score.runs) : null;
   const progressPct = hasTarget
@@ -60,10 +61,17 @@ export function Scoreboard({ match, score, innings = 1 }) {
           <TeamBadge name={match.teamB} variant={innings === 2 ? 'a' : 'b'} />
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--pitch)]/10 px-2.5 py-1 text-xs font-bold text-[var(--pitch)]">
-          <span className="h-2 w-2 rounded-full bg-[var(--pitch)]" aria-hidden="true" />
-          LIVE
-        </span>
+        {isOffline ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gold)]/30 px-2.5 py-1 text-xs font-bold text-[#1F2937]">
+            <span className="h-2 w-2 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+            OFFLINE
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--pitch)]/10 px-2.5 py-1 text-xs font-bold text-[var(--pitch)]">
+            <span className="h-2 w-2 rounded-full bg-[var(--pitch)]" aria-hidden="true" />
+            LIVE
+          </span>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-3">

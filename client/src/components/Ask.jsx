@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 const EXAMPLE_QUESTIONS = [
@@ -7,8 +7,13 @@ const EXAMPLE_QUESTIONS = [
   'What is the current run rate?',
 ];
 
+function getSpeechRecognitionCtor() {
+  if (typeof window === 'undefined') return null;
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
 /**
- * Ask the match Q&A panel.
+ * Ask the match Q&A panel with optional Web Speech API voice input.
  * @param {{
  *   isSignedIn: boolean,
  *   onAsk: (question: string) => Promise<{ answer: string }>,
@@ -19,8 +24,21 @@ export function Ask({ isSignedIn, onAsk }) {
   const [qaList, setQaList] = useState([]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef(null);
 
+  const SpeechRecognitionCtor = getSpeechRecognitionCtor();
   const errorId = 'ask-input-error';
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        // ignore abort error
+      }
+    };
+  }, []);
 
   async function submitQuestion(text) {
     const trimmed = text.trim();
@@ -41,6 +59,55 @@ export function Ask({ isSignedIn, onAsk }) {
   function handleSubmit(e) {
     e.preventDefault();
     submitQuestion(question);
+  }
+
+  function handleVoiceClick() {
+    if (!SpeechRecognitionCtor || submitting) return;
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+      return;
+    }
+
+    setError('');
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
+
+      recognition.onstart = () => setListening(true);
+      recognition.onend = () => setListening(false);
+      recognition.onerror = (event) => {
+        setListening(false);
+        if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+          setError('Microphone permission denied. You can still type your question.');
+        } else if (event?.error === 'no-speech') {
+          setError('No speech detected. Try again or type your question.');
+        } else if (event?.error === 'audio-capture') {
+          setError('No microphone found. Please type your question.');
+        } else {
+          setError('Voice input unavailable. Please type your question.');
+        }
+      };
+      recognition.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript?.trim() ?? '';
+        if (transcript) {
+          setQuestion(transcript);
+          submitQuestion(transcript);
+        }
+      };
+
+      recognition.start();
+    } catch {
+      setListening(false);
+      setError('Voice input unavailable. Please type your question.');
+    }
   }
 
   return (
@@ -96,6 +163,22 @@ export function Ask({ isSignedIn, onAsk }) {
                   error ? 'border-[var(--wicket)]' : 'border-[var(--border)]'
                 }`}
               />
+              {SpeechRecognitionCtor && (
+                <button
+                  type="button"
+                  onClick={handleVoiceClick}
+                  disabled={submitting}
+                  aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
+                  title={listening ? 'Listening… click to stop' : 'Ask by voice'}
+                  className={`min-h-[44px] shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
+                    listening
+                      ? 'border-[var(--wicket)] bg-[var(--wicket)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)] hover:border-[var(--primary)]'
+                  }`}
+                >
+                  {listening ? 'Listening…' : 'Mic'}
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={submitting || question.trim().length === 0}

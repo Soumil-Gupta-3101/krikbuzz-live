@@ -69,6 +69,7 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 | 4 | Over predictions & leaderboard | Complete (local tests passing) |
 | 5 | Moderated realtime fan chat | Complete (local tests passing) |
 | 6 | AI commentary & Ask the match | Complete (local tests passing) |
+| Bonus | Offline PWA (manifest, icons, SW, offline scorecard) & Voice Ask | Complete (local tests & build passing) |
 | 7 | Hardening, accessibility, load tests, submission | Pending |
 
 ## AI Usage Log
@@ -84,3 +85,4 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 | 27 Dec 2026 | Antigravity | Fixed Groq `openai/gpt-oss-20b` reasoning params & Gemini 8s timeout; verified both live | Owner verified live Render deployment |
 | 27 Dec 2026 | Antigravity | Implemented Phase 6 (template commentary, cached batch AI commentary with number grounding, Ask intents/computed answers/refusals/rate limit, Ask UI) | Pending owner review & live link verification |
 | 27 Dec 2026 | Antigravity + Stitch | Redesigned Match Centre UI (light broadcast theme in `docs/design.md`, hero scoreboard, `ThisOver`, `PlayerCards`, `BroadcastEffects` for FOUR/SIX/WICKET/WIN, top-3 podium, chat bubbles, mobile bottom tabs) | Owner approved Stitch preview; `npm test` & `npm run build` passed |
+| 27 Dec 2026 | Antigravity | Added Bonus Offline PWA (manifest, original 192/512/maskable PNG icons, versioned `sw.js`, offline scorecard fallback) & Voice Ask (Web Speech API) | Pending owner live link test |
