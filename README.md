@@ -64,7 +64,7 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 |---|---|---|
 | 0 | Foundation, health check, client placeholder, DB schema & RLS lockdown | Built locally & DB migrated (pending Render deploy) |
 | 1 | Match engine, simulator, match & ball endpoints | Complete (local tests passing) |
-| 2 | WebSocket hub, replay, live scoreboard & feed | Pending |
+| 2 | WebSocket hub, replay, live scoreboard & feed | Complete (local tests & 50-client load test passing) |
 | 3 | Auth, roles, admin simulate | Pending |
 | 4 | Over predictions & leaderboard | Pending |
 | 5 | Moderated realtime fan chat | Pending |
@@ -77,3 +77,4 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 |---|---|---|---|
 | 27 Dec 2026 | Antigravity | Scaffolded Phase 0 (workspaces, env config, Express health check, React/Tailwind placeholder, Postgres schema & migration, README) | Owner verified Supabase migration & RLS lockdown |
 | 27 Dec 2026 | Antigravity | Implemented Phase 1 (seeded T20 script, pure match rules/scoreboard, Postgres repos, simulator with recovery/pruning, `/api/matches` read endpoints & tests) | Pending owner review |
+| 27 Dec 2026 | Antigravity | Implemented Phase 2 (WebSocket hub with replay/heartbeat/1kB limit, React live scoreboard & ball feed, auto-reconnect hook, UI states, 50-client load test) | Pending owner review & live link verification |
