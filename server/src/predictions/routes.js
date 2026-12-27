@@ -1,7 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.js';
-import { createPrediction, getUserPredictions } from '../db/repos.js';
+import { createPrediction, getLeaderboard, getUserPredictions } from '../db/repos.js';
 import { AppError } from '../lib/errors.js';
 import { DEMO_MATCH } from '../match/script.js';
 import { PREDICTION_BUCKETS, resolveOpenTarget } from './service.js';
@@ -76,6 +76,29 @@ export function createPredictionRouter({ pool, simulator, jwtSecret }) {
       }
       const predictions = await getUserPredictions(pool, DEMO_MATCH.id, req.user.id);
       return res.status(200).json({ predictions });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  return router;
+}
+
+/**
+ * Create Express router for public GET /api/matches/:id/leaderboard.
+ * @param {{ pool: import('pg').Pool }} deps
+ * @returns {import('express').Router}
+ */
+export function createLeaderboardRouter({ pool }) {
+  const router = express.Router({ mergeParams: true });
+
+  router.get('/', async (req, res, next) => {
+    try {
+      if (req.params.id !== DEMO_MATCH.id) {
+        return next(new AppError(404, 'MATCH_NOT_FOUND', 'Match not found'));
+      }
+      const leaderboard = await getLeaderboard(pool, DEMO_MATCH.id);
+      return res.status(200).json({ leaderboard });
     } catch (err) {
       return next(err);
     }

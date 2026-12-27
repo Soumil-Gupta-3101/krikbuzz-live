@@ -9,7 +9,7 @@ import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
 import { createRateLimitMiddleware } from './lib/rateLimit.js';
 import { createMatchRouter } from './match/routes.js';
-import { createPredictionRouter } from './predictions/routes.js';
+import { createLeaderboardRouter, createPredictionRouter } from './predictions/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
@@ -54,6 +54,7 @@ export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, auth
         '/api/matches/:id/predictions',
         createPredictionRouter({ pool, simulator, jwtSecret }),
       );
+      app.use('/api/matches/:id/leaderboard', createLeaderboardRouter({ pool }));
     }
   }
 

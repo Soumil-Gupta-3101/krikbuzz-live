@@ -149,6 +149,26 @@ function createMemoryPredictionPool() {
             .sort((a, b) => b.id - a.id),
         };
       }
+      if (sql.includes('FROM predictions p') && sql.includes('JOIN users u')) {
+        const byUser = new Map();
+        for (const p of predictions) {
+          if (p.match_id !== params[0] || p.status !== 'scored') continue;
+          const prev = byUser.get(p.user_id) ?? {
+            user_id: p.user_id,
+            name: `User ${p.user_id}`,
+            points: 0,
+            correct: 0,
+            total: 0,
+          };
+          prev.points += p.points ?? 0;
+          if (p.points === 10) prev.correct += 1;
+          prev.total += 1;
+          byUser.set(p.user_id, prev);
+        }
+        return {
+          rows: Array.from(byUser.values()).sort((a, b) => b.points - a.points),
+        };
+      }
       if (sql.startsWith('DELETE FROM balls')) return { rowCount: 0 };
       throw new Error(`Unexpected SQL: ${sql}`);
     },
@@ -317,5 +337,12 @@ describe('prediction rules and API', () => {
     expect(voidRow.points).toBe(0);
     expect(scoredRow.status).toBe('scored');
     expect(scoredRow.points).toBe(firstScoredPoints);
+
+    // Public leaderboard endpoint returns ranked scores
+    const lbRes = await request(app).get('/api/matches/demo/leaderboard');
+    expect(lbRes.status).toBe(200);
+    expect(lbRes.body.leaderboard.length).toBeGreaterThanOrEqual(2);
+    expect(lbRes.body.leaderboard[0].rank).toBe(1);
+    expect(lbRes.body.leaderboard[0]).toHaveProperty('points');
   });
 });

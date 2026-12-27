@@ -2,6 +2,8 @@ import http from 'node:http';
 import { config } from './config.js';
 import { createApp } from './app.js';
 import { closePool, getPool } from './db/pool.js';
+import { getLeaderboard } from './db/repos.js';
+import { DEMO_MATCH } from './match/script.js';
 import { createMatchSimulator } from './match/simulator.js';
 import { createWsHub } from './realtime/hub.js';
 import { log } from './lib/log.js';
@@ -24,6 +26,20 @@ if (config.DATABASE_URL) {
     intervalMs: config.BALL_INTERVAL_MS,
     onBall: (ball) => {
       hub?.broadcastBall(ball);
+    },
+    onPredictionWindow: (openTargets) => {
+      hub?.broadcast(DEMO_MATCH.id, { type: 'prediction_window', openTargets });
+    },
+    onPredictionsScored: async ({ matchId }) => {
+      try {
+        const leaderboard = await getLeaderboard(pool, matchId);
+        hub?.broadcast(matchId, { type: 'leaderboard', leaderboard });
+      } catch (err) {
+        log('error', 'leaderboard_broadcast_failed', {
+          matchId,
+          message: err?.message ?? 'Unknown error',
+        });
+      }
     },
   });
   await simulator.init();
