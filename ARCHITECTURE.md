@@ -1,121 +1,59 @@
-# Krikbuzz Live — Architecture
+# Krikbuzz Live — System Architecture
 
-## 1. Project Overview
+## 1. Overview
 
-Krikbuzz Live is a mobile-first live cricket match centre built around a continuously running demo match (`demo`). It is designed to deliver real-time ball-by-ball scoreboard updates, over predictions, a live leaderboard, moderated fan chat, and grounded AI commentary and Q&A.
-
-The repository is currently at **Phase 0 (Foundation)**: the monorepo, environment validation, Express API skeleton (`/api/health`), React/Vite/Tailwind placeholder UI, and PostgreSQL schema with Row Level Security (RLS) lockdown are implemented and verified. Match simulation, WebSocket broadcasting, authentication, predictions, chat, and AI services are specified for Phases 1–6.
+Krikbuzz Live is a single-process modular monolith built on Node.js 24 LTS. One HTTP server hosts the Express 5 REST API, the WebSocket broadcast hub, the deterministic match simulator, and the compiled React 19 production bundle (`client/dist`). PostgreSQL (Supabase) serves as the durable source of truth.
 
 ---
 
-## 2. Architecture Overview
-
-Krikbuzz Live uses a **single-process modular monolith** architecture:
-
-- **One Node.js process** serves the REST API, static production frontend assets (`client/dist`), and (in Phase 2+) the WebSocket hub and match simulator.
-- **PostgreSQL (Supabase)** is the single source of truth, accessed directly by the Express backend over the Supabase session pooler (`pg.Pool`).
-- **The React client** is a thin presentation layer that communicates exclusively with the Express backend over `/api/*` (and `/ws` in Phase 2+). It never connects directly to Supabase or external AI providers.
-
----
-
-## 3. System Architecture
-
-### Current Implementation (Phase 0)
+## 2. System Architecture
 
 ```mermaid
 flowchart LR
-  Browser["Browser (React + Vite)"] -->|GET /api/health| Express["Express 5 Server"]
-  Express -->|Static files in prod| Dist["client/dist"]
-  Express -->|pg.Pool + SSL| DB[("Supabase Postgres")]
-  Migrate["migrate.js"] -->|schema.sql| DB
-```
-
-### Target System Architecture (Phases 1–6)
-
-```mermaid
-flowchart LR
-  Browser["Fan Browser"] -->|REST /api/*| Express["Express 5 API"]
-  Browser <-->|WebSocket /ws| Hub["WebSocket Hub"]
+  Browser["Client - React PWA"] -->|"REST /api"| Express["Express 5 API"]
+  Browser <-->|"WebSocket /ws"| Hub["WebSocket Hub"]
   Sim["Match Simulator"] --> Engine["Match Engine"]
   Engine --> DB[("Supabase Postgres")]
   Engine --> Hub
   Engine --> Pred["Prediction Scorer"]
   Express --> Engine
   Express --> DB
-  Express --> LLM["LLM Client (fetch)"]
+  Express --> LLM["LLM Client - fetch"]
   Job["Commentary Job"] --> LLM
   Job --> DB
   LLM --> Groq["Groq API"]
   LLM --> Gemini["Gemini API"]
 ```
 
+### Module Responsibilities
+
+| Module | Responsibility |
+|---|---|
+| **Match Engine (`server/src/match/engine.js`)** | Pure cricket ruleset: legal/extra deliveries, strike rotation, bowler limits, innings/loop transitions, and single-pass player figure calculation (`computeActiveFigures`, `attachAllBallFigures`). |
+| **Match Simulator (`server/src/match/simulator.js`)** | Serialized delivery queue, DB persistence before state mutation, startup recovery, loop pruning (retaining the latest 10 loops), and prediction scoring hooks. |
+| **WebSocket Hub (`server/src/realtime/hub.js`)** | Per-match subscriptions, synchronous `since=` replay, 30 s ping/pong heartbeats, 1 kB max incoming payload enforcement, and socket error isolation. |
+| **Prediction Service (`server/src/predictions/`)** | Open-over target resolution, bucket scoring (`10` / `3` / `0`), transactional over settlement, voiding of unstarted overs, and startup reconciliation of stale `open` predictions. |
+| **Chat & Moderation (`server/src/chat/`)** | Sliding-window rate limiting (`5` msgs / `10 s`), English and Hindi/Hinglish blocklist matching, and cached LLM moderation. |
+| **AI Services (`server/src/ai/`)** | Groq-to-Gemini failover client (`llm.js`), background batch commentary caching with numeric grounding (`commentary.js`), and deterministic intent-based Q&A (`ask.js`). |
+
 ---
 
-## 4. Technology Stack
-
-All packages are pinned to exact versions in `package.json` and `package-lock.json` using ES modules (`"type": "module"`).
+## 3. Technology Stack
 
 | Layer | Technology | Version |
 |---|---|---|
 | Runtime | Node.js | `>=24 <25` (24 LTS) |
-| HTTP Server | `express` | `5.3.0` |
-| Security Headers | `helmet` | `9.0.0` |
-| Validation | `zod` | `4.6.7` |
-| Database Client | `pg` | `8.23.1` |
-| WebSocket | `ws` | `8.23.2` |
+| HTTP & Security | `express` / `helmet` / `zod` | `5.3.0` / `9.0.0` / `4.6.7` |
+| Realtime | `ws` | `8.23.2` |
+| Database | `pg` (Supabase PostgreSQL) | `8.23.1` |
 | Authentication | `jsonwebtoken` / `bcryptjs` | `9.0.3` / `3.0.3` |
-| Frontend UI | `react` / `react-dom` | `19.3.1` |
-| Client Routing | `react-router` | `8.5.4` |
-| Build Tool | `vite` / `@vitejs/plugin-react` | `8.4.2` / `6.3.1` |
-| Styling | `tailwindcss` / `@tailwindcss/vite` | `4.3.5` |
-| Testing | `vitest` / `supertest` | `5.1.2` / `7.3.2` |
-| Formatting | `prettier` | `3.10.2` |
-
-Environment variables are loaded natively via `node --env-file-if-exists=../.env` without external `dotenv` dependencies.
+| Frontend | `react` / `react-dom` / `react-router` | `19.3.1` / `19.3.1` / `8.5.4` |
+| Build & Styling | `vite` / `@vitejs/plugin-react` / `tailwindcss` | `8.4.2` / `6.3.1` / `4.3.5` |
+| Testing & Formatting | `vitest` / `supertest` / `prettier` | `5.1.2` / `7.3.2` / `3.10.2` |
 
 ---
 
-## 5. Frontend Architecture
-
-The frontend lives in the `client/` workspace and is built with React 19, Vite 8, and Tailwind CSS v4.
-
-- **Entry & Build:** `client/index.html` mounts `client/src/main.jsx` and `client/src/App.jsx`. `npm run build` compiles static assets into `client/dist/`, which Express serves in production.
-- **Development Proxy:** `client/vite.config.js` proxies `/api` to `http://localhost:3000` and `/ws` to `ws://localhost:3000` (`ws: true`).
-- **Design System (`client/src/styles.css`):** Uses a dark stadium palette (`--bg: #0B1220`, `--surface: #131C2E`, `--surface-2: #1C2840`, `--border: #2C3A57`, `--text: #F1F5F9`, `--muted: #A3B1C6`, `--primary: #22C55E`, `--secondary: #38BDF8`, `--accent: #FACC15`, `--success: #4ADE80`, `--warning: #FBBF24`, `--error: #F87171`) and system font stack with `tabular-nums` for numeric alignment.
-- **Current State (Phase 0):** `App.jsx` renders the Phase 0 Match Centre placeholder and queries `GET /api/health` to display live API status.
-- **Planned Views (Phases 2–6):** Match list, live scoreboard, ball-by-ball feed with reconnect/replay, over predictions, leaderboard, fan chat, Ask the match, and login.
-
----
-
-## 6. Backend Architecture
-
-The backend lives in the `server/` workspace and follows a layered structure (`routes → services → db`).
-
-### Implemented Modules (Phase 0)
-
-| File | Responsibility |
-|---|---|
-| `server/src/index.js` | Creates the HTTP server (`node:http`), binds to `config.PORT`, and handles graceful `SIGINT`/`SIGTERM` shutdown. |
-| `server/src/app.js` | Configures `trust proxy` (`1`), `helmet()`, `express.json({ limit: '10kb' })`, `GET /api/health`, JSON `404` for unknown `/api/*` routes, production SPA static serving from `client/dist`, and the central error handler. |
-| `server/src/config.js` | Parses and validates `process.env` using `zod` (`parseConfig`). Optional variables for unbuilt phases allow `/api/health` to run without a database or AI keys. |
-| `server/src/db/pool.js` | Manages a singleton `pg.Pool` (`max: 10`) with automatic SSL (`rejectUnauthorized: false`) for remote Postgres hosts such as Supabase. |
-| `server/src/db/migrate.js` | Reads and executes `server/src/db/schema.sql` idempotently. |
-| `server/src/lib/errors.js` | Defines `AppError(status, code, message)` for structured HTTP errors. |
-| `server/src/lib/log.js` | Emits single-line JSON logs (`ts`, `level`, `event`, context). |
-
-### Central Error Handling
-All synchronous and asynchronous route errors flow to a single Express error middleware in `server/src/app.js`:
-- `AppError` instances return their configured HTTP status and `{ "error": { "code": "...", "message": "..." } }`.
-- Body parser errors return `413 PAYLOAD_TOO_LARGE` (>10 kB) or `400 INVALID_JSON`.
-- Unhandled errors are logged without exposing stack traces to clients and return `500 INTERNAL_ERROR`.
-
----
-
-## 7. Database Architecture
-
-The schema is defined in `server/src/db/schema.sql` and applied idempotently via `npm run migrate`.
-
-### Entity-Relationship Diagram
+## 4. Data Model
 
 ```mermaid
 erDiagram
@@ -126,101 +64,54 @@ erDiagram
   MATCHES ||--o{ CHAT_MESSAGES : has
 ```
 
-### Tables and Indexes
+### Tables
 
-| Table | Primary Key | Purpose |
+| Table | Primary Key | Key Columns & Constraints |
 |---|---|---|
-| `users` | `id` (`uuid`, default `gen_random_uuid()`) | Stores lowercase `email` (unique), `password_hash`, `name` (1–40 chars), `role` (`fan` or `admin`), and `created_at`. |
-| `matches` | `id` (`text`) | Match metadata (`title`, `team_a`, `team_b`, `status`). |
-| `balls` | `(match_id, seq)` | Delivery-by-delivery log (`loop_no`, `script_index`, `innings`, `over_no`, `ball_no`, `legal`, batters/bowler, runs, extras, wickets, cumulative score, `target`). |
-| `predictions` | `id` (`bigserial`) | Per-user over predictions (`bucket`: `0-5`, `6-10`, `11+`; `status`: `open`, `scored`, `void`; `points`). Unique on `(user_id, match_id, loop_no, innings, over_no)`. |
-| `chat_messages` | `id` (`bigserial`) | Match chat messages (`text` 1–280 chars, `user_id`, `created_at`). |
-| `commentary_cache` | `(script_hash, script_index)` | Cached AI commentary lines keyed by deterministic script hash and delivery index. |
+| `users` | `id` (`uuid`) | `email` (unique, lowercase), `password_hash` (bcrypt cost 10), `name` (1–40 chars), `role` (`fan` \| `admin`). |
+| `matches` | `id` (`text`) | `title`, `team_a`, `team_b`, `status`. |
+| `balls` | `(match_id, seq)` | Monotonically increasing `seq`, `loop_no`, `script_index`, `innings`, `over_no`, `ball_no`, `legal`, `striker`, `non_striker`, `bowler`, `runs_bat`, `extras`, `extra_type`, `wicket_type`, `player_out`, cumulative score, `target`. |
+| `predictions` | `id` (`bigserial`) | `user_id`, `match_id`, `loop_no`, `innings`, `over_no`, `bucket` (`0-5`, `6-10`, `11+`), `status` (`open`, `scored`, `void`), `points`. Unique on `(user_id, match_id, loop_no, innings, over_no)`. |
+| `chat_messages` | `id` (`bigserial`) | `match_id`, `user_id`, `text` (1–280 chars), `created_at`. |
+| `commentary_cache` | `(script_hash, script_index)` | `text` cached per deterministic script delivery. |
 
-**Indexes:**
-- `idx_balls_match_loop` on `balls(match_id, loop_no)`
-- `idx_predictions_match_status` on `predictions(match_id, status)`
-- `idx_predictions_match_user` on `predictions(match_id, user_id)`
-- `idx_chat_messages_match_id_desc` on `chat_messages(match_id, id DESC)`
+### Indexes & Access Control
+- **Indexes:** `idx_balls_match_loop`, `idx_predictions_match_status`, `idx_predictions_match_user`, and `idx_chat_messages_match_id_desc`.
+- **Database Security:** All six tables have `ENABLE ROW LEVEL SECURITY` with zero permissive policies, and all table privileges are revoked from Supabase's `anon` and `authenticated` roles. Express serves as the sole database and authorization boundary.
 
 ---
 
-## 8. Authentication and Authorization
+## 5. Key Engineering Guarantees
 
-**Status:** Database table (`users`) and environment configuration (`JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FAN_EMAIL`, `FAN_PASSWORD`) are provisioned in Phase 0; auth routes and middleware are scheduled for Phase 3.
+### Missed-Ball Recovery
+1. **Write-ahead persistence:** Deliveries are inserted into `balls` before updating in-memory state or broadcasting. Failed writes do not broadcast and retry on the next tick.
+2. **Atomic replay & subscription:** On `/ws?matchId=demo&since=<seq>`, `hub.js` replays all retained balls with `seq > since` and registers the socket for live broadcasts synchronously in the same event-loop turn, eliminating gaps and duplicates.
+3. **Client resilience:** `useMatchSocket.js` deduplicates by `seq <= lastSeq`, reconnects with exponential backoff (`0.5 s` to `8 s`) using `?since=<lastSeq>`, and enforces an `8 s` stale-socket watchdog alongside browser `online`/`offline` listeners.
+4. **One-pass startup rebuild:** On restart, `simulator.init()` loads retained balls, reconstructs match state and per-ball batter/bowler figures in a single `O(N)` pass, and settles any stale `open` predictions.
 
-### Target Design (Phase 3)
-- **Password Hashing:** `bcryptjs` with cost factor 10; passwords must be 8–72 characters; emails are normalized to lowercase.
-- **Tokens:** Stateless HS256 JWTs (`jsonwebtoken`, 7-day expiry) carrying `sub` and `role`, sent via `Authorization: Bearer <token>`.
-- **Role Enforcement:** Public signups always receive the `fan` role. Admin routes (`/api/matches/:id/simulate`) verify the user's role against the database.
-- **Public Read Access:** Health check, match reads, ball history, leaderboard, chat history, and WebSocket streams require no token.
-
----
-
-## 9. API Communication Flow
-
-### Implemented Endpoints (Phase 0)
-
-| Method & Path | Auth | Response | Notes |
-|---|---|---|---|
-| `GET /api/health` | None | `200 {"status":"ok"}` | Independent of database state. |
-| `ALL /api/*` (unmatched) | None | `404 {"error":{"code":"NOT_FOUND","message":"API route not found"}}` | Always returns JSON, never HTML. |
-
-### Target Endpoints & Realtime Protocol (Phases 1–6)
-- **REST API:** Auth (`/api/auth/signup`, `/api/auth/login`), match reads (`/api/matches`, `/api/matches/:id`, `/api/matches/:id/balls?since=`), predictions (`/api/matches/:id/predictions`, `/api/matches/:id/predictions/me`, `/api/matches/:id/leaderboard`), chat (`/api/matches/:id/chat`), Q&A (`/api/matches/:id/ask`), and admin simulation (`/api/matches/:id/simulate`).
-- **WebSocket (`/ws?matchId=<id>&since=<seq>`):** Server-to-client push for `ball`, `chat`, `leaderboard`, and `prediction_window` events, with synchronous replay of retained balls (`seq > since`) before live subscription and 30 s server heartbeats.
-  - **`ball` message payload:** includes `seq`, `loop`, `innings`, `over`, `ball`, `legal`, `striker`, `nonStriker`, `runsBat`, `extras`, `extraType`, `wicket`, `score`, `commentary`, `ts`, plus post-ball `batters` (`[{ name, runs, balls, fours, sixes, strikeRate, onStrike, out }]`) and `bowler` (`{ name, overs, maidens, runs, wickets, economy, legalBalls }`) computed by the same pure function (`computeActiveFigures`) as `GET /api/matches/:id`.
+### Grounded AI & Factuality
+- **Commentary:** `commentaryService` pre-populates `commentary_cache` in batches of 20 deliveries off the live ball path. `isCommentaryGrounded()` rejects any generated line containing an integer absent from that delivery's data, falling back to deterministic templates.
+- **Ask the Match:** Questions are mapped to 12 factual intents via keyword rules (with JSON LLM intent classification as fallback). All numbers are computed directly in Node.js from current-loop `balls`; future predictions, opinions, unknown players, and prompt injections receive a fixed refusal.
+- **Moderation:** Chat messages pass through a local English + Hindi/Hinglish blocklist before an LLM check (8 s timeout, cached verdicts). If AI providers are unavailable, the blocklist decides.
 
 ---
 
-## 10. AI Integration Architecture
+## 6. Architectural Trade-Offs
 
-**Status:** Environment variables (`GROQ_API_KEY`, `GROQ_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`) and the `commentary_cache` table are provisioned in Phase 0; AI services are scheduled for Phases 5–6.
-
-### Target Design (Phases 5–6)
-- **Provider Failover:** Native `fetch` calls Groq (primary) and falls back to Google Gemini (secondary), skipping a provider for 60 s on HTTP 429 or timeout.
-- **Grounded Commentary:** A background job pre-populates `commentary_cache` in batches of 20 deliveries off the live ball path. Generated lines containing numbers absent from the ball data are rejected; built-in templates cover any gaps.
-- **Ask the Match:** Rule-based intent matching runs first, with JSON LLM intent classification as fallback. Answers are computed deterministically from stored current-loop balls so the LLM never generates match numbers.
-- **Chat Moderation:** Local English and Hindi/Hinglish blocklist runs first, followed by an LLM check (2.5 s timeout) with verdict caching; falls back to the blocklist if AI providers are unavailable.
-
----
-
-## 11. Security Architecture
-
-- **Database Lockdown (Implemented):**
-  - The Express backend connects as PostgreSQL role `postgres` (`rolbypassrls = true`) via the Supabase session pooler over SSL.
-  - Row Level Security (`ENABLE ROW LEVEL SECURITY`) is enabled on all 6 tables in `public` with **zero permissive policies** (default-deny for Supabase's `anon` and `authenticated` roles).
-  - All table privileges (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REFERENCES`, `TRIGGER`, `TRUNCATE`) are explicitly revoked from `anon` and `authenticated` in `server/src/db/schema.sql`.
-- **HTTP Hardening (Implemented):**
-  - `helmet` sets standard security headers.
-  - `express.json({ limit: '10kb' })` caps request payloads at 10 kB.
-  - `trust proxy` is set to `1` for accurate client IP handling behind Render's reverse proxy.
-  - Central error handling prevents stack traces from leaking to clients.
-- **Secrets Management (Implemented):**
-  - `.env` and `.env.*` (except `.env.example`) are excluded via `.gitignore`.
-  - AI provider keys and `JWT_SECRET` remain server-side only.
-- **Planned Controls (Phases 3–5):** Parameterised SQL in repositories, plain-text chat rendering, and in-memory rate limits (auth: 30/min per IP, chat: 5/10 s per user, ask: 10/min per user).
-
----
-
-## 12. Deployment Architecture
-
-- **Hosting:** Single Render Web Service (Free tier) running Node 24 LTS.
-  - **Build Command:** `npm ci --include=dev && npm run build`
-  - **Start Command:** `npm start` (executes `npm run migrate` then starts `server/src/index.js`)
-  - **Health Check Path:** `/api/health`
-- **Database:** Supabase Postgres (Free tier), connected via the IPv4-compatible **session pooler** URI (`DATABASE_URL`).
-- **Keep-Alive:** External uptime monitor polling `GET /api/health` every 5 minutes.
-- **Local Development:** `npm run dev` runs both the Express server (`node --watch`) and Vite dev server (`client/`) concurrently via `scripts/dev.js`.
-
----
-
-## 13. Key Design Decisions
-
-| Decision | Rationale | Trade-off |
+| Decision | Benefit | Trade-off |
 |---|---|---|
-| **Single-process Node monolith** | Simplifies deployment on a single free Render instance and enables race-free WebSocket replay in one event loop. | No horizontal scaling; server restarts drop active WebSocket connections (clients reconnect with `since`). |
-| **Supabase Postgres over Render Postgres** | Render's free PostgreSQL instances expire after 30 days; Supabase provides persistent free-tier storage via the session pooler. | Introduces an external database network hop. |
-| **Express as sole DB/auth boundary** | Keeps custom JWT auth, rate limiting, and validation in one place and allows complete RLS lockdown of Supabase's Data API. | Client cannot use Supabase Realtime or PostgREST directly. |
-| **Native `fetch` and `pg` without ORMs/SDKs** | Minimizes bundle size, avoids abstraction overhead, and keeps SQL and HTTP timeouts explicit. | Requires manual SQL queries and JSON schema validation (`zod`). |
-| **Deterministic match script & code-computed Q&A** | Fits free-tier AI quotas via caching (`commentary_cache`) and guarantees zero hallucinated match statistics. | Match deliveries repeat across loops; Q&A is limited to supported intents. |
+| **Single-process Node monolith** | Simple deployment and race-free WebSocket replay in one event loop. | Limited to vertical scaling; process restarts drop active sockets (clients recover automatically via `since=`). |
+| **Deterministic repeating script** | Allows full commentary caching (`0` AI calls after Loop 1) and reproducible testing. | Match deliveries repeat across loops. |
+| **Supabase PostgreSQL** | Durable managed storage with SSL and RLS lockdown. | External network hop on database writes and queries. |
+| **Code-computed Q&A answers** | Eliminates hallucinated match statistics and resists prompt injection. | Restricted to predefined statistical intents. |
+
+---
+
+## 7. Scalability Analysis (100,000 Concurrent Fans)
+
+1. **Primary Bottleneck:** Outbound WebSocket fan-out and event-loop serialization in a single Node process. Broadcasting a ~600-byte `ball` payload to 100,000 sockets every `2.5 s` requires ~24 MB/s of sustained outbound bandwidth plus per-socket TLS/memory overhead.
+2. **Secondary Bottleneck:** Database write and aggregation contention from high-frequency chat inserts, concurrent prediction submissions, and leaderboard queries on a single `pg.Pool`.
+3. **Scaling Path:**
+   - Separate the simulator/match engine from stateless WebSocket gateway nodes.
+   - Distribute ball and chat events across gateways via Redis Pub/Sub backed by a shared replay ring buffer.
+   - Cache public `GET /api/matches*` and `leaderboard` responses in memory/Redis, and batch chat persistence.
