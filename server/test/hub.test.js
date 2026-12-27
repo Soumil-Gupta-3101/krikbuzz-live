@@ -156,4 +156,91 @@ describe('WebSocket hub', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(goodClient.messages.map((m) => m.seq)).toEqual([1]);
   });
+
+  it('includes live batters and bowler figures on live and replayed balls after restart, matching GET /api/matches/:id', async () => {
+    const pool = createMemoryPool();
+    let hub;
+    const sim1 = createMatchSimulator({
+      pool,
+      seed: 'figures-test-seed',
+      onBall: (ball) => hub.broadcastBall(ball),
+    });
+    await sim1.init();
+
+    const server1 = http.createServer(createApp({ simulator: sim1 }));
+    hub = createWsHub({ server: server1, simulator: sim1 });
+    await new Promise((resolve) => server1.listen(0, '127.0.0.1', resolve));
+    const { port: port1 } = server1.address();
+
+    const client = await connectWs(`ws://127.0.0.1:${port1}/ws?matchId=demo`);
+
+    // Step through 14 deliveries (> 2 overs) to cover strike rotation, over end, and bowler change
+    for (let i = 0; i < 14; i += 1) {
+      await sim1.step();
+    }
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(client.messages).toHaveLength(14);
+    const lastWsBall = client.messages[13];
+    expect(lastWsBall.batters).toHaveLength(2);
+    for (const b of lastWsBall.batters) {
+      expect(b).toEqual(
+        expect.objectContaining({
+          name: expect.any(String),
+          runs: expect.any(Number),
+          balls: expect.any(Number),
+          fours: expect.any(Number),
+          sixes: expect.any(Number),
+          strikeRate: expect.any(Number),
+          onStrike: expect.any(Boolean),
+        }),
+      );
+    }
+    expect(lastWsBall.batters.filter((b) => b.onStrike)).toHaveLength(1);
+    expect(lastWsBall.bowler).toEqual(
+      expect.objectContaining({
+        name: expect.any(String),
+        overs: expect.any(String),
+        maidens: expect.any(Number),
+        runs: expect.any(Number),
+        wickets: expect.any(Number),
+        economy: expect.any(Number),
+      }),
+    );
+
+    // Matches GET /api/matches/:id snapshot exactly
+    const snap = sim1.getSnapshot();
+    expect(lastWsBall.batters).toEqual(snap.batters);
+    expect(lastWsBall.bowler).toEqual(snap.bowler);
+
+    client.ws.close();
+    hub.close();
+    await new Promise((resolve) => server1.close(resolve));
+
+    // Simulate server restart and reconnect with ?since=10
+    let hub2;
+    const sim2 = createMatchSimulator({
+      pool,
+      seed: 'figures-test-seed',
+      onBall: (ball) => hub2.broadcastBall(ball),
+    });
+    await sim2.init();
+    const server2 = http.createServer(createApp({ simulator: sim2 }));
+    hub2 = createWsHub({ server: server2, simulator: sim2 });
+    await new Promise((resolve) => server2.listen(0, '127.0.0.1', resolve));
+    const { port: port2 } = server2.address();
+
+    cleanups.push(async () => {
+      hub2.close();
+      await new Promise((resolve) => server2.close(resolve));
+    });
+
+    const reconnected = await connectWs(`ws://127.0.0.1:${port2}/ws?matchId=demo&since=10`);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(reconnected.messages.map((m) => m.seq)).toEqual([11, 12, 13, 14]);
+    expect(reconnected.messages[3].batters).toEqual(snap.batters);
+    expect(reconnected.messages[3].bowler).toEqual(snap.bowler);
+    reconnected.ws.close();
+  });
 });

@@ -168,7 +168,8 @@ erDiagram
 
 ### Target Endpoints & Realtime Protocol (Phases 1–6)
 - **REST API:** Auth (`/api/auth/signup`, `/api/auth/login`), match reads (`/api/matches`, `/api/matches/:id`, `/api/matches/:id/balls?since=`), predictions (`/api/matches/:id/predictions`, `/api/matches/:id/predictions/me`, `/api/matches/:id/leaderboard`), chat (`/api/matches/:id/chat`), Q&A (`/api/matches/:id/ask`), and admin simulation (`/api/matches/:id/simulate`).
-- **WebSocket (`/ws?matchId=<id>&since=<seq>`):** Server-to-client push for `ball`, `commentary`, `chat`, `leaderboard`, and `prediction_window` events, with synchronous replay of retained balls (`seq > since`) before live subscription and 30 s server heartbeats.
+- **WebSocket (`/ws?matchId=<id>&since=<seq>`):** Server-to-client push for `ball`, `chat`, `leaderboard`, and `prediction_window` events, with synchronous replay of retained balls (`seq > since`) before live subscription and 30 s server heartbeats.
+  - **`ball` message payload:** includes `seq`, `loop`, `innings`, `over`, `ball`, `legal`, `striker`, `nonStriker`, `runsBat`, `extras`, `extraType`, `wicket`, `score`, `commentary`, `ts`, plus post-ball `batters` (`[{ name, runs, balls, fours, sixes, strikeRate, onStrike, out }]`) and `bowler` (`{ name, overs, maidens, runs, wickets, economy, legalBalls }`) computed by the same pure function (`computeActiveFigures`) as `GET /api/matches/:id`.
 
 ---
 

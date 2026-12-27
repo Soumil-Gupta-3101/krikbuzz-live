@@ -82,9 +82,12 @@ export function Match() {
 
     setSnapshot((prev) => {
       if (!prev) return prev;
+      if (ball.seq <= (prev.lastSeq ?? 0)) return prev;
       return {
         ...prev,
         score: ball.score,
+        batters: Array.isArray(ball.batters) && ball.batters.length > 0 ? ball.batters : prev.batters,
+        bowler: ball.bowler && typeof ball.bowler === 'object' ? ball.bowler : prev.bowler,
         lastSeq: ball.seq,
       };
     });

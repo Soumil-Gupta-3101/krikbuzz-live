@@ -62,10 +62,15 @@ export function Scoreboard({ match, score, batters = [], bowler }) {
             <div key={b.name} className="flex items-center justify-between gap-2">
               <span className="truncate font-medium text-[var(--text)]">
                 {b.name}
-                {idx === 0 ? '*' : ''}
+                {b.onStrike ?? idx === 0 ? '*' : ''}
               </span>
               <span className="tabular-nums text-[var(--muted)]">
                 <strong className="text-[var(--text)]">{b.runs}</strong> ({b.balls})
+                {typeof b.fours === 'number' && typeof b.sixes === 'number' && (
+                  <span className="ml-2 text-xs">
+                    {b.fours}×4 {b.sixes}×6
+                  </span>
+                )}
               </span>
             </div>
           ))}
@@ -79,8 +84,11 @@ export function Scoreboard({ match, score, batters = [], bowler }) {
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium text-[var(--text)]">{bowler.name}</span>
               <span className="tabular-nums text-[var(--muted)]">
-                {bowler.overs} - {bowler.runs} -{' '}
+                {bowler.overs}-{bowler.maidens ?? 0}-{bowler.runs}-
                 <strong className="text-[var(--text)]">{bowler.wickets}</strong>
+                {typeof bowler.economy === 'number' && (
+                  <span className="ml-2 text-xs">({bowler.economy.toFixed(2)})</span>
+                )}
               </span>
             </div>
           </div>

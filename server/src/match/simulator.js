@@ -1,6 +1,6 @@
 import {
   applyDelivery,
-  computeInningsStats,
+  computeActiveFigures,
   createInitialMatchState,
   formatScore,
   rebuildStateFromBalls,
@@ -141,6 +141,13 @@ export function createMatchSimulator({
       state = nextState;
       buffer.push(savedBall);
 
+      const currentInningsBalls = buffer.filter(
+        (b) => b.loopNo === savedBall.loopNo && b.innings === savedBall.innings,
+      );
+      const figures = computeActiveFigures(currentInningsBalls, state);
+      savedBall.batters = figures.batters;
+      savedBall.bowlerStats = figures.bowler;
+
       if (savedBall.loopNo > prevLoopNo) {
         const minLoop = savedBall.loopNo - (RETAINED_LOOPS - 1);
         buffer = buffer.filter((b) => b.loopNo >= minLoop);
@@ -233,7 +240,10 @@ export function createMatchSimulator({
     const currentInningsBalls = buffer.filter(
       (b) => b.loopNo === state.loopNo && b.innings === state.innings,
     );
-    const stats = computeInningsStats(currentInningsBalls);
+    const { batters: activeBatters, bowler: activeBowler } = computeActiveFigures(
+      currentInningsBalls,
+      state,
+    );
 
     // If innings just completed, keep its final score; otherwise use live state
     const score = formatScore({
@@ -242,20 +252,6 @@ export function createMatchSimulator({
       legalBalls: state.legalBalls,
       target: state.target,
     });
-
-    const batterMap = new Map(stats.batters.map((b) => [b.name, b]));
-    const activeBatters = [state.striker, state.nonStriker].map(
-      (name) => batterMap.get(name) ?? { name, runs: 0, balls: 0, fours: 0, sixes: 0, out: false },
-    );
-
-    const bowlerMap = new Map(stats.bowlers.map((b) => [b.name, b]));
-    const activeBowler = bowlerMap.get(state.bowler) ?? {
-      name: state.bowler,
-      overs: '0.0',
-      legalBalls: 0,
-      runs: 0,
-      wickets: 0,
-    };
 
     return {
       match: DEMO_MATCH,
@@ -275,11 +271,29 @@ export function createMatchSimulator({
   }
 
   /**
+   * Ensure a ball has post-ball batters and bowlerStats (for example after a DB restart).
+   * @param {any} ball
+   */
+  function enrichBall(ball) {
+    if (ball.batters && ball.bowlerStats) {
+      return ball;
+    }
+    const upToBall = buffer.filter(
+      (b) => b.loopNo === ball.loopNo && b.innings === ball.innings && b.seq <= ball.seq,
+    );
+    const ballState = rebuildStateFromBalls(upToBall);
+    const figures = computeActiveFigures(upToBall, ballState);
+    ball.batters = figures.batters;
+    ball.bowlerStats = figures.bowler;
+    return ball;
+  }
+
+  /**
    * Return retained balls with seq > sinceSeq in ascending order.
    * @param {number} [sinceSeq]
    */
   function getBallsSince(sinceSeq = 0) {
-    return buffer.filter((b) => b.seq > sinceSeq);
+    return buffer.filter((b) => b.seq > sinceSeq).map(enrichBall);
   }
 
   /**

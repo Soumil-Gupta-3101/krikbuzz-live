@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDelivery,
   calcRunRate,
+  computeActiveFigures,
   computeInningsStats,
   createInitialMatchState,
   formatOvers,
@@ -146,5 +147,46 @@ describe('match rules and scoreboard', () => {
     expect(recount.score.runs).toBe(state.runs);
     expect(recount.score.wickets).toBe(state.wickets);
     expect(recount.score.overs).toBe(formatOvers(state.legalBalls));
+  });
+
+  it('computes active batters and bowler figures including maidens, strikeRate, economy, and onStrike', () => {
+    let state = createInitialMatchState();
+    const balls = [];
+    // 6 dot balls -> 1 maiden over, then over 2 starts with a 4 off a no-ball + 1 wide
+    for (let i = 0; i < 6; i += 1) {
+      const res = applyDelivery(
+        state,
+        { runsBat: 0, extras: 0, extraType: null, wicketType: null },
+        { matchId: 'demo', scriptIndex: i },
+      );
+      balls.push(res.ball);
+      state = res.nextState;
+    }
+
+    const over1Bowler = balls[0].bowler;
+    const figsOver1 = computeActiveFigures(balls, state);
+    expect(figsOver1.batters.map((b) => b.onStrike)).toEqual([true, false]);
+    // After over 1, bowler switched to over 2's bowler; check computeInningsStats for over 1 maiden
+    const statsAfter1 = computeInningsStats(balls);
+    const over1BowlerStat = statsAfter1.bowlers.find((b) => b.name === over1Bowler);
+    expect(over1BowlerStat.maidens).toBe(1);
+    expect(over1BowlerStat.economy).toBe(0);
+
+    // Over 2 ball 1: no-ball + 4 runs
+    const nb = applyDelivery(
+      state,
+      { runsBat: 4, extras: 1, extraType: 'noball', wicketType: null },
+      { matchId: 'demo', scriptIndex: 6 },
+    );
+    balls.push(nb.ball);
+    state = nb.nextState;
+
+    const figsNb = computeActiveFigures(balls, state);
+    expect(figsNb.batters[0].runs).toBe(4);
+    expect(figsNb.batters[0].balls).toBe(1);
+    expect(figsNb.batters[0].fours).toBe(1);
+    expect(figsNb.batters[0].strikeRate).toBe(400);
+    expect(figsNb.bowler.runs).toBe(5);
+    expect(figsNb.bowler.overs).toBe('0.0');
   });
 });

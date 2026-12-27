@@ -282,10 +282,12 @@ export function computeInningsStats(inningsBalls) {
   let legalBalls = 0;
   let target = null;
 
-  /** @type {Map<string, { name: string, runs: number, balls: number, fours: number, sixes: number, out: boolean }>} */
+  /** @type {Map<string, { name: string, runs: number, balls: number, fours: number, sixes: number, strikeRate: number, out: boolean }>} */
   const batters = new Map();
-  /** @type {Map<string, { name: string, overs: string, legalBalls: number, runs: number, wickets: number }>} */
+  /** @type {Map<string, { name: string, overs: string, maidens: number, legalBalls: number, runs: number, wickets: number, economy: number }>} */
   const bowlers = new Map();
+  /** @type {Map<number, { bowler: string, legalBalls: number, runs: number }>} */
+  const overSummaries = new Map();
 
   for (const b of inningsBalls) {
     runs += b.runsBat + b.extras;
@@ -294,7 +296,15 @@ export function computeInningsStats(inningsBalls) {
     if (b.target !== null && b.target !== undefined) target = b.target;
 
     if (!batters.has(b.striker)) {
-      batters.set(b.striker, { name: b.striker, runs: 0, balls: 0, fours: 0, sixes: 0, out: false });
+      batters.set(b.striker, {
+        name: b.striker,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        strikeRate: 0,
+        out: false,
+      });
     }
     const strikerStat = batters.get(b.striker);
     strikerStat.runs += b.runsBat;
@@ -302,17 +312,48 @@ export function computeInningsStats(inningsBalls) {
     if (b.runsBat === 4) strikerStat.fours += 1;
     if (b.runsBat === 6) strikerStat.sixes += 1;
     if (b.playerOut === b.striker) strikerStat.out = true;
+    strikerStat.strikeRate =
+      strikerStat.balls > 0
+        ? Math.round((strikerStat.runs / strikerStat.balls) * 10000) / 100
+        : 0;
 
     if (!bowlers.has(b.bowler)) {
-      bowlers.set(b.bowler, { name: b.bowler, overs: '0.0', legalBalls: 0, runs: 0, wickets: 0 });
+      bowlers.set(b.bowler, {
+        name: b.bowler,
+        overs: '0.0',
+        maidens: 0,
+        legalBalls: 0,
+        runs: 0,
+        wickets: 0,
+        economy: 0,
+      });
     }
     const bowlerStat = bowlers.get(b.bowler);
-    if (b.extraType !== 'bye' && b.extraType !== 'legbye') {
-      bowlerStat.runs += b.runsBat + b.extras;
-    }
+    const conceded = b.extraType !== 'bye' && b.extraType !== 'legbye' ? b.runsBat + b.extras : 0;
+    bowlerStat.runs += conceded;
     if (b.legal) bowlerStat.legalBalls += 1;
     if (b.wicketType && b.wicketType !== 'runout') bowlerStat.wickets += 1;
     bowlerStat.overs = formatOvers(bowlerStat.legalBalls);
+    bowlerStat.economy =
+      bowlerStat.legalBalls > 0
+        ? Math.round(((bowlerStat.runs * 6) / bowlerStat.legalBalls) * 100) / 100
+        : 0;
+
+    const overSummary = overSummaries.get(b.overNo) ?? {
+      bowler: b.bowler,
+      legalBalls: 0,
+      runs: 0,
+    };
+    if (b.legal) overSummary.legalBalls += 1;
+    overSummary.runs += conceded;
+    overSummaries.set(b.overNo, overSummary);
+  }
+
+  for (const ov of overSummaries.values()) {
+    if (ov.legalBalls === 6 && ov.runs === 0) {
+      const bStat = bowlers.get(ov.bowler);
+      if (bStat) bStat.maidens += 1;
+    }
   }
 
   return {
@@ -320,4 +361,44 @@ export function computeInningsStats(inningsBalls) {
     batters: Array.from(batters.values()),
     bowlers: Array.from(bowlers.values()),
   };
+}
+
+/**
+ * Compute active batters (striker + non-striker) and active bowler figures
+ * as they stand in the given state. Shared by GET /api/matches/:id and WS "ball" messages.
+ * @param {Array<any>} inningsBalls
+ * @param {{ striker: string, nonStriker: string, bowler: string }} state
+ */
+export function computeActiveFigures(inningsBalls, state) {
+  const stats = computeInningsStats(inningsBalls);
+  const batterMap = new Map(stats.batters.map((b) => [b.name, b]));
+  const bowlerMap = new Map(stats.bowlers.map((b) => [b.name, b]));
+
+  const batters = [state.striker, state.nonStriker].map((name, idx) => {
+    const existing = batterMap.get(name) ?? {
+      name,
+      runs: 0,
+      balls: 0,
+      fours: 0,
+      sixes: 0,
+      strikeRate: 0,
+      out: false,
+    };
+    return {
+      ...existing,
+      onStrike: idx === 0,
+    };
+  });
+
+  const bowler = bowlerMap.get(state.bowler) ?? {
+    name: state.bowler,
+    overs: '0.0',
+    maidens: 0,
+    legalBalls: 0,
+    runs: 0,
+    wickets: 0,
+    economy: 0,
+  };
+
+  return { batters, bowler };
 }

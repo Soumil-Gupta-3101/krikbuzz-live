@@ -120,7 +120,7 @@ export function BallFeed({ balls, emptyState = null }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[var(--text)]">
-                    {b.bowler} to {b.striker}
+                    {typeof b.bowler === 'string' ? b.bowler : b.bowler?.name} to {b.striker}
                   </p>
                   {b.commentary && (
                     <p className="mt-0.5 text-sm text-[var(--muted)]">{b.commentary}</p>
