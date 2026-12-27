@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   askMatch,
@@ -14,12 +14,53 @@ import {
 import { useAuth } from '../lib/auth.jsx';
 import { useMatchSocket } from '../lib/useMatchSocket.js';
 import { Scoreboard } from '../components/Scoreboard.jsx';
+import { ThisOver } from '../components/ThisOver.jsx';
+import { PlayerCards } from '../components/PlayerCards.jsx';
 import { BallFeed } from '../components/BallFeed.jsx';
 import { Predictions } from '../components/Predictions.jsx';
 import { Leaderboard } from '../components/Leaderboard.jsx';
 import { Chat } from '../components/Chat.jsx';
 import { Ask } from '../components/Ask.jsx';
+import { BroadcastEffects } from '../components/BroadcastEffects.jsx';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '../components/States.jsx';
+
+/**
+ * Determine whether a live innings-2 ball ended the match, and compute the exact result.
+ * @param {any} ball
+ * @param {{ teamA: string, teamB: string }} match
+ */
+function computeMatchWinEvent(ball, match) {
+  if (!ball || ball.innings !== 2 || ball.score?.target === null || ball.score?.target === undefined) {
+    return null;
+  }
+  const { runs, wickets, target } = ball.score;
+  if (runs >= target) {
+    const wicketsLeft = 10 - wickets;
+    return {
+      kind: 'win',
+      title: `${match.teamB} win!`,
+      subtitle: `Won by ${wicketsLeft} wicket${wicketsLeft === 1 ? '' : 's'} (chased ${target})`,
+    };
+  }
+  const isAllOut = wickets >= 10;
+  const isFinalBall = ball.legal && ball.over === 20 && ball.ball === 6;
+  if (!isAllOut && !isFinalBall) {
+    return null;
+  }
+  const margin = target - 1 - runs;
+  if (margin === 0) {
+    return {
+      kind: 'win',
+      title: 'Match Tied!',
+      subtitle: `Both sides finished on ${runs}`,
+    };
+  }
+  return {
+    kind: 'win',
+    title: `${match.teamA} win!`,
+    subtitle: `Won by ${margin} run${margin === 1 ? '' : 's'}`,
+  };
+}
 
 export function Match() {
   const { id = 'demo' } = useParams();
@@ -37,6 +78,12 @@ export function Match() {
   const [simulating, setSimulating] = useState(false);
   const [simError, setSimError] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [broadcastEvent, setBroadcastEvent] = useState(null);
+
+  // Track initial seq so effects never fire on initial load or replay.
+  const initialSeqRef = useRef(null);
+  const matchRef = useRef(null);
+  matchRef.current = snapshot?.match ?? null;
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -48,6 +95,7 @@ export function Match() {
         fetchLeaderboard(id),
         fetchChat(id),
       ]);
+      initialSeqRef.current = matchData.lastSeq ?? 0;
       setSnapshot(matchData);
       const sortedDesc = [...(ballsData.balls ?? [])].sort((a, b) => b.seq - a.seq);
       setBalls(sortedDesc);
@@ -75,8 +123,10 @@ export function Match() {
   }, [id, token]);
 
   const handleWsBall = useCallback((ball) => {
+    let isNew = false;
     setBalls((prev) => {
       if (prev.some((b) => b.seq === ball.seq)) return prev;
+      isNew = true;
       return [ball, ...prev].slice(0, 100);
     });
 
@@ -92,22 +142,60 @@ export function Match() {
       };
     });
 
-    if (ball.wicket) {
-      setAnnouncement(
-        `Wicket! ${ball.wicket.playerOut} out (${ball.wicket.type}). Score ${ball.score.runs} for ${ball.score.wickets}.`,
-      );
-    } else if (ball.runsBat === 6) {
-      setAnnouncement(
-        `Six! ${ball.striker} hits 6. Score ${ball.score.runs} for ${ball.score.wickets}.`,
-      );
-    } else if (ball.runsBat === 4) {
-      setAnnouncement(
-        `Four! ${ball.striker} hits 4. Score ${ball.score.runs} for ${ball.score.wickets}.`,
-      );
-    } else if (ball.legal && ball.ball === 6) {
-      setAnnouncement(
-        `End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`,
-      );
+    const isLiveNew =
+      initialSeqRef.current !== null && ball.seq > initialSeqRef.current;
+
+    if (isLiveNew && matchRef.current) {
+      const winEvent = computeMatchWinEvent(ball, matchRef.current);
+      if (winEvent) {
+        setBroadcastEvent(winEvent);
+        setAnnouncement(`${winEvent.title} ${winEvent.subtitle}`);
+        return;
+      }
+      if (ball.wicket) {
+        const outBatter = ball.batters?.find((b) => b.name === ball.wicket.playerOut);
+        const detail = outBatter
+          ? `${outBatter.runs} (${outBatter.balls}) · ${ball.wicket.type}`
+          : ball.wicket.type;
+        setBroadcastEvent({
+          kind: 'wicket',
+          title: 'WICKET!',
+          subtitle: ball.wicket.playerOut,
+          detail,
+        });
+      } else if (ball.runsBat === 6) {
+        setBroadcastEvent({
+          kind: 'six',
+          title: 'SIX!',
+          subtitle: `${ball.striker} launches it over the ropes!`,
+        });
+      } else if (ball.runsBat === 4) {
+        setBroadcastEvent({
+          kind: 'four',
+          title: 'FOUR!',
+          subtitle: `${ball.striker} finds the boundary!`,
+        });
+      }
+    }
+
+    if (isNew || isLiveNew) {
+      if (ball.wicket) {
+        setAnnouncement(
+          `Wicket! ${ball.wicket.playerOut} out (${ball.wicket.type}). Score ${ball.score.runs} for ${ball.score.wickets}.`,
+        );
+      } else if (ball.runsBat === 6) {
+        setAnnouncement(
+          `Six! ${ball.striker} hits 6. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+        );
+      } else if (ball.runsBat === 4) {
+        setAnnouncement(
+          `Four! ${ball.striker} hits 4. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+        );
+      } else if (ball.legal && ball.ball === 6) {
+        setAnnouncement(
+          `End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+        );
+      }
     }
   }, []);
 
@@ -183,6 +271,18 @@ export function Match() {
     return askMatch(id, question, token);
   }
 
+  function handleTabKeyDown(e, tabs, current, setter) {
+    const idx = tabs.findIndex((t) => t.id === current);
+    if (idx === -1) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setter(tabs[(idx + 1) % tabs.length].id);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setter(tabs[(idx - 1 + tabs.length) % tabs.length].id);
+    }
+  }
+
   if (loading && !snapshot) {
     return <LoadingState rows={3} heightClass="h-32" />;
   }
@@ -193,7 +293,7 @@ export function Match() {
         <ErrorState message={error} onRetry={loadInitial} />
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--text)]"
+          className="inline-flex min-h-[44px] items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-bold text-[var(--text)]"
         >
           Back to matches
         </Link>
@@ -216,17 +316,21 @@ export function Match() {
     { id: 'ranks', label: 'Ranks' },
   ];
 
+  const currentInnings = balls[0]?.innings ?? (snapshot.score.target ? 2 : 1);
+
   return (
     <div className="space-y-4">
       <div className="sr-only" aria-live="polite">
         {announcement}
       </div>
 
+      <BroadcastEffects event={broadcastEvent} onDismiss={() => setBroadcastEvent(null)} />
+
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed right-4 bottom-4 z-50 rounded-lg border border-[var(--success)]/40 bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold text-[var(--success)] shadow-lg"
+          className="fixed right-4 bottom-20 z-50 rounded-xl border border-[var(--pitch)] bg-[var(--surface)] px-4 py-2.5 text-sm font-bold text-[var(--pitch)] shadow-lg md:bottom-4"
         >
           {toast}
         </div>
@@ -234,16 +338,27 @@ export function Match() {
 
       {error && <ErrorState message={error} onRetry={loadInitial} />}
 
-      <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-        <Link to="/" className="text-[var(--secondary)] hover:underline">
+      <div className="flex items-center justify-between gap-2 text-xs font-bold">
+        <Link
+          to="/"
+          className="text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+        >
           ← All matches
         </Link>
         <span
-          className={
-            wsStatus === 'connected' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
-          }
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
+            wsStatus === 'connected'
+              ? 'bg-[var(--pitch)]/10 text-[var(--pitch)]'
+              : 'bg-[var(--gold)]/30 text-[#1F2937]'
+          }`}
           aria-live="polite"
         >
+          <span
+            className={`h-2 w-2 rounded-full ${
+              wsStatus === 'connected' ? 'bg-[var(--pitch)]' : 'bg-[var(--warning)]'
+            }`}
+            aria-hidden="true"
+          />
           {wsStatus === 'connected'
             ? 'Live connected'
             : wsStatus === 'reconnecting'
@@ -257,104 +372,127 @@ export function Match() {
       <Scoreboard
         match={snapshot.match}
         score={snapshot.score}
-        batters={snapshot.batters}
-        bowler={snapshot.bowler}
+        innings={currentInnings}
       />
 
       {user?.role === 'admin' && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[var(--text)]">Admin Controls</h2>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[var(--text)]">Admin Controls</h2>
+              <p className="text-xs text-[var(--muted)]">Advance the live match simulation</p>
+            </div>
             <button
               type="button"
               disabled={simulating}
               onClick={handleSimulate}
-              className="min-h-[44px] rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-bold text-[var(--primary-text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+              className="min-h-[44px] rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-bold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             >
               {simulating ? 'Simulating…' : 'Simulate ball'}
             </button>
           </div>
-          {simError && <p className="mt-2 text-sm text-[var(--error)]">{simError}</p>}
+          {simError && <p className="mt-2 text-sm font-medium text-[var(--wicket)]">{simError}</p>}
         </div>
       )}
 
-      {/* Mobile tabs (< 768px) */}
-      <div className="md:hidden">
-        <div role="tablist" aria-label="Match sections" className="flex gap-2 border-b border-[var(--border)] pb-2">
-          {mobileTabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === t.id}
-              onClick={() => setMobileTab(t.id)}
-              className={`min-h-[40px] flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                mobileTab === t.id
-                  ? 'bg-[var(--primary)] text-[var(--primary-text)]'
-                  : 'bg-[var(--surface-2)] text-[var(--muted)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <div className="mt-4">
-          {mobileTab === 'feed' && (
+      {/* Mobile content (< 768px) */}
+      <div className="space-y-4 md:hidden">
+        {mobileTab === 'feed' && (
+          <div className="space-y-4">
+            <ThisOver balls={balls} innings={currentInnings} />
+            <PlayerCards batters={snapshot.batters} bowler={snapshot.bowler} />
             <BallFeed
               balls={balls}
               emptyState={<EmptyState message="Waiting for the first ball" />}
             />
-          )}
-          {mobileTab === 'predict' && (
-            <Predictions
-              openTargets={snapshot.openTargets}
-              predictions={myPredictions}
-              isSignedIn={Boolean(user)}
-              onPredict={handlePredict}
-            />
-          )}
-          {mobileTab === 'chat' && (
-            <Chat
-              messages={chatMessages}
-              isSignedIn={Boolean(user)}
-              onSend={handleSendChat}
-            />
-          )}
-          {mobileTab === 'ask' && (
-            <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />
-          )}
-          {mobileTab === 'ranks' && (
-            <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
-          )}
-        </div>
+          </div>
+        )}
+        {mobileTab === 'predict' && (
+          <Predictions
+            openTargets={snapshot.openTargets}
+            predictions={myPredictions}
+            isSignedIn={Boolean(user)}
+            onPredict={handlePredict}
+          />
+        )}
+        {mobileTab === 'chat' && (
+          <Chat
+            messages={chatMessages}
+            isSignedIn={Boolean(user)}
+            currentUserId={user?.id}
+            onSend={handleSendChat}
+          />
+        )}
+        {mobileTab === 'ask' && <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />}
+        {mobileTab === 'ranks' && (
+          <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
+        )}
       </div>
+
+      {/* Mobile fixed bottom tabs (< 768px) */}
+      <nav
+        aria-label="Match sections"
+        role="tablist"
+        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-[var(--border)] bg-[var(--surface)] px-1 py-1.5 shadow-lg md:hidden"
+      >
+        {mobileTabs.map((t) => {
+          const selected = mobileTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setMobileTab(t.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, mobileTabs, mobileTab, setMobileTab)}
+              className={`min-h-[44px] flex-1 rounded-xl px-1 py-1.5 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
+                selected
+                  ? 'bg-[var(--primary)] text-white'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Desktop 2-column layout (>= 768px) */}
       <div className="hidden gap-6 md:grid md:grid-cols-5">
-        <div className="md:col-span-3">
+        <div className="space-y-4 md:col-span-3">
+          <ThisOver balls={balls} innings={currentInnings} />
+          <PlayerCards batters={snapshot.batters} bowler={snapshot.bowler} />
           <BallFeed
             balls={balls}
             emptyState={<EmptyState message="Waiting for the first ball" />}
           />
         </div>
         <aside className="space-y-4 md:col-span-2">
-          <div role="tablist" aria-label="Match interactions" className="flex gap-2">
-            {sideTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={`min-h-[40px] flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  activeTab === t.id
-                    ? 'bg-[var(--primary)] text-[var(--primary-text)]'
-                    : 'border border-[var(--border)] bg-[var(--surface-2)] text-[var(--muted)]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div
+            role="tablist"
+            aria-label="Match interactions"
+            className="flex gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5"
+          >
+            {sideTabs.map((t) => {
+              const selected = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(t.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, sideTabs, activeTab, setActiveTab)}
+                  className={`min-h-[40px] flex-1 rounded-xl px-3 py-1.5 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
+                    selected
+                      ? 'bg-[var(--primary)] text-white'
+                      : 'text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
           </div>
 
           {activeTab === 'predict' && (
@@ -369,12 +507,11 @@ export function Match() {
             <Chat
               messages={chatMessages}
               isSignedIn={Boolean(user)}
+              currentUserId={user?.id}
               onSend={handleSendChat}
             />
           )}
-          {activeTab === 'ask' && (
-            <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />
-          )}
+          {activeTab === 'ask' && <Ask isSignedIn={Boolean(user)} onAsk={handleAsk} />}
           {activeTab === 'ranks' && (
             <Leaderboard leaderboard={leaderboard} currentUserId={user?.id} />
           )}

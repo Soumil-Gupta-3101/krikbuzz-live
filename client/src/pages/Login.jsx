@@ -34,8 +34,11 @@ export function Login() {
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6">
-      <h1 className="text-2xl font-bold text-[var(--text)]">
+    <div className="mx-auto max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-wider text-[var(--primary)]">
+        Match-Day Account
+      </p>
+      <h1 className="mt-1 text-2xl font-bold text-[var(--text)]">
         {mode === 'login' ? 'Log in to Krikbuzz Live' : 'Create a fan account'}
       </h1>
       <p className="mt-1 text-sm text-[var(--muted)]">
@@ -47,7 +50,7 @@ export function Login() {
       <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
         {mode === 'signup' && (
           <div>
-            <label htmlFor="auth-name" className="block text-sm font-semibold text-[var(--text)]">
+            <label htmlFor="auth-name" className="block text-sm font-bold text-[var(--text)]">
               Name
             </label>
             <input
@@ -58,13 +61,13 @@ export function Login() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               aria-describedby={error ? errorId : undefined}
-              className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+              className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             />
           </div>
         )}
 
         <div>
-          <label htmlFor="auth-email" className="block text-sm font-semibold text-[var(--text)]">
+          <label htmlFor="auth-email" className="block text-sm font-bold text-[var(--text)]">
             Email
           </label>
           <input
@@ -74,12 +77,12 @@ export function Login() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-describedby={error ? errorId : undefined}
-            className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+            className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           />
         </div>
 
         <div>
-          <label htmlFor="auth-password" className="block text-sm font-semibold text-[var(--text)]">
+          <label htmlFor="auth-password" className="block text-sm font-bold text-[var(--text)]">
             Password
           </label>
           <input
@@ -91,12 +94,12 @@ export function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-describedby={error ? errorId : undefined}
-            className="mt-1.5 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+            className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           />
         </div>
 
         {error && (
-          <p id={errorId} role="alert" className="text-sm text-[var(--error)]">
+          <p id={errorId} role="alert" className="text-sm font-medium text-[var(--wicket)]">
             {error}
           </p>
         )}
@@ -104,7 +107,7 @@ export function Login() {
         <button
           type="submit"
           disabled={submitting}
-          className="min-h-[44px] w-full rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-[var(--primary-text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+          className="min-h-[44px] w-full rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
         >
           {submitting
             ? 'Please wait…'
@@ -122,7 +125,7 @@ export function Login() {
               setMode('signup');
               setError('');
             }}
-            className="text-[var(--secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+            className="font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Need an account? Sign up
           </button>
@@ -133,7 +136,7 @@ export function Login() {
               setMode('login');
               setError('');
             }}
-            className="text-[var(--secondary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+            className="font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Already have an account? Log in
           </button>

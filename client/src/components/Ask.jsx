@@ -44,7 +44,7 @@ export function Ask({ isSignedIn, onAsk }) {
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+    <div className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
       <div>
         <h3 className="text-base font-bold text-[var(--text)]">Ask the Match</h3>
         <p className="mt-0.5 text-xs text-[var(--muted)]">
@@ -53,8 +53,8 @@ export function Ask({ isSignedIn, onAsk }) {
       </div>
 
       {!isSignedIn ? (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm text-[var(--muted)]">
-          <Link to="/login" className="font-semibold text-[var(--secondary)] hover:underline">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm text-[var(--muted)]">
+          <Link to="/login" className="font-bold text-[var(--primary)] hover:underline">
             Log in to take part
           </Link>{' '}
           in Ask the Match.
@@ -68,7 +68,7 @@ export function Ask({ isSignedIn, onAsk }) {
                 type="button"
                 disabled={submitting}
                 onClick={() => submitQuestion(ex)}
-                className="min-h-[36px] rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--secondary)] hover:border-[var(--secondary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+                className="min-h-[36px] rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] hover:border-[var(--primary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               >
                 {ex}
               </button>
@@ -77,7 +77,7 @@ export function Ask({ isSignedIn, onAsk }) {
 
           <form onSubmit={handleSubmit} className="space-y-2" noValidate>
             <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <label htmlFor="ask-input" className="font-semibold text-[var(--text)]">
+              <label htmlFor="ask-input" className="font-bold text-[var(--text)]">
                 Your question
               </label>
               <span className="tabular-nums">{question.length}/200</span>
@@ -92,21 +92,21 @@ export function Ask({ isSignedIn, onAsk }) {
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ask about score, batters, bowlers…"
                 aria-describedby={error ? errorId : undefined}
-                className={`min-w-0 flex-1 rounded-lg border bg-[var(--surface-2)] px-3 py-2 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)] ${
-                  error ? 'border-[var(--error)]' : 'border-[var(--border)]'
+                className={`min-w-0 flex-1 rounded-xl border bg-[var(--surface-2)] px-3 py-2 text-base text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
+                  error ? 'border-[var(--wicket)]' : 'border-[var(--border)]'
                 }`}
               />
               <button
                 type="submit"
                 disabled={submitting || question.trim().length === 0}
-                className="min-h-[44px] shrink-0 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-bold text-[var(--primary-text)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--secondary)]"
+                className="min-h-[44px] shrink-0 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-bold text-white disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               >
                 {submitting ? 'Asking…' : 'Ask'}
               </button>
             </div>
 
             {error && (
-              <p id={errorId} role="alert" className="text-sm text-[var(--error)]">
+              <p id={errorId} role="alert" className="text-sm font-medium text-[var(--wicket)]">
                 {error}
               </p>
             )}
@@ -119,9 +119,9 @@ export function Ask({ isSignedIn, onAsk }) {
           {qaList.map((item) => (
             <div
               key={item.id}
-              className="rounded-lg border border-[var(--border)]/60 bg-[var(--surface-2)] p-3 text-sm"
+              className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-sm"
             >
-              <p className="text-xs font-semibold text-[var(--muted)]">{item.question}</p>
+              <p className="text-xs font-bold text-[var(--muted)]">{item.question}</p>
               <p className="mt-1 text-[var(--text)]">{item.answer}</p>
             </div>
           ))}
