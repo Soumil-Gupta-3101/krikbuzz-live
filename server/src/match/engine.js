@@ -402,3 +402,136 @@ export function computeActiveFigures(inningsBalls, state) {
 
   return { batters, bowler };
 }
+
+/**
+ * Compute and attach post-ball `batters` and `bowlerStats` to every ball in `balls`
+ * in a single O(N) pass (grouped by loopNo and innings).
+ * @param {Array<any>} balls Ascending by seq
+ * @returns {Array<any>}
+ */
+export function attachAllBallFigures(balls) {
+  if (!balls || balls.length === 0) return [];
+
+  let currentLoop = null;
+  let currentInnings = null;
+  let state = null;
+  /** @type {Map<string, any>} */
+  let batters = new Map();
+  /** @type {Map<string, any>} */
+  let bowlers = new Map();
+  /** @type {Map<number, { bowler: string, legalBalls: number, runs: number }>} */
+  let overSummaries = new Map();
+
+  for (const b of balls) {
+    if (b.loopNo !== currentLoop || b.innings !== currentInnings) {
+      currentLoop = b.loopNo;
+      currentInnings = b.innings;
+      state = createInningsState({
+        loopNo: b.loopNo,
+        innings: b.innings,
+        target: b.target,
+        seq: b.seq - 1,
+        scriptIndex: b.scriptIndex - 1,
+      });
+      batters = new Map();
+      bowlers = new Map();
+      overSummaries = new Map();
+    }
+
+    const { nextState } = applyDelivery(
+      state,
+      {
+        runsBat: b.runsBat,
+        extras: b.extras,
+        extraType: b.extraType,
+        wicketType: b.wicketType,
+      },
+      { matchId: b.matchId, scriptIndex: b.scriptIndex },
+    );
+    state = nextState;
+
+    if (!batters.has(b.striker)) {
+      batters.set(b.striker, {
+        name: b.striker,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        strikeRate: 0,
+        out: false,
+      });
+    }
+    const strikerStat = batters.get(b.striker);
+    strikerStat.runs += b.runsBat;
+    if (b.extraType !== 'wide') strikerStat.balls += 1;
+    if (b.runsBat === 4) strikerStat.fours += 1;
+    if (b.runsBat === 6) strikerStat.sixes += 1;
+    if (b.playerOut === b.striker) strikerStat.out = true;
+    strikerStat.strikeRate =
+      strikerStat.balls > 0
+        ? Math.round((strikerStat.runs / strikerStat.balls) * 10000) / 100
+        : 0;
+
+    if (!bowlers.has(b.bowler)) {
+      bowlers.set(b.bowler, {
+        name: b.bowler,
+        overs: '0.0',
+        maidens: 0,
+        legalBalls: 0,
+        runs: 0,
+        wickets: 0,
+        economy: 0,
+      });
+    }
+    const bowlerStat = bowlers.get(b.bowler);
+    const conceded = b.extraType !== 'bye' && b.extraType !== 'legbye' ? b.runsBat + b.extras : 0;
+    bowlerStat.runs += conceded;
+    if (b.legal) bowlerStat.legalBalls += 1;
+    if (b.wicketType && b.wicketType !== 'runout') bowlerStat.wickets += 1;
+    bowlerStat.overs = formatOvers(bowlerStat.legalBalls);
+    bowlerStat.economy =
+      bowlerStat.legalBalls > 0
+        ? Math.round(((bowlerStat.runs * 6) / bowlerStat.legalBalls) * 100) / 100
+        : 0;
+
+    const overSummary = overSummaries.get(b.overNo) ?? {
+      bowler: b.bowler,
+      legalBalls: 0,
+      runs: 0,
+    };
+    const prevMaiden = overSummary.legalBalls === 6 && overSummary.runs === 0;
+    if (b.legal) overSummary.legalBalls += 1;
+    overSummary.runs += conceded;
+    const nowMaiden = overSummary.legalBalls === 6 && overSummary.runs === 0;
+    if (!prevMaiden && nowMaiden) {
+      bowlerStat.maidens += 1;
+    }
+    overSummaries.set(b.overNo, overSummary);
+
+    b.batters = [state.striker, state.nonStriker].map((name, idx) => {
+      const existing = batters.get(name) ?? {
+        name,
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        strikeRate: 0,
+        out: false,
+      };
+      return { ...existing, onStrike: idx === 0 };
+    });
+
+    const activeBowler = bowlers.get(state.bowler) ?? {
+      name: state.bowler,
+      overs: '0.0',
+      maidens: 0,
+      legalBalls: 0,
+      runs: 0,
+      wickets: 0,
+      economy: 0,
+    };
+    b.bowlerStats = { ...activeBowler };
+  }
+
+  return balls;
+}

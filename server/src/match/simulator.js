@@ -1,5 +1,6 @@
 import {
   applyDelivery,
+  attachAllBallFigures,
   computeActiveFigures,
   createInitialMatchState,
   formatScore,
@@ -64,8 +65,8 @@ export function createMatchSimulator({
    */
   async function reloadFromDb() {
     const retained = await getRetainedBalls(pool, matchId, 0);
-    buffer = retained;
-    state = rebuildStateFromBalls(retained);
+    buffer = attachAllBallFigures(retained);
+    state = rebuildStateFromBalls(buffer);
   }
 
   /**
@@ -271,29 +272,12 @@ export function createMatchSimulator({
   }
 
   /**
-   * Ensure a ball has post-ball batters and bowlerStats (for example after a DB restart).
-   * @param {any} ball
-   */
-  function enrichBall(ball) {
-    if (ball.batters && ball.bowlerStats) {
-      return ball;
-    }
-    const upToBall = buffer.filter(
-      (b) => b.loopNo === ball.loopNo && b.innings === ball.innings && b.seq <= ball.seq,
-    );
-    const ballState = rebuildStateFromBalls(upToBall);
-    const figures = computeActiveFigures(upToBall, ballState);
-    ball.batters = figures.batters;
-    ball.bowlerStats = figures.bowler;
-    return ball;
-  }
-
-  /**
    * Return retained balls with seq > sinceSeq in ascending order.
+   * Figures are already attached in one pass on reload and step.
    * @param {number} [sinceSeq]
    */
   function getBallsSince(sinceSeq = 0) {
-    return buffer.filter((b) => b.seq > sinceSeq).map(enrichBall);
+    return buffer.filter((b) => b.seq > sinceSeq);
   }
 
   /**
