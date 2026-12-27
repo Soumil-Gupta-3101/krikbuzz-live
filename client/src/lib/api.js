@@ -78,3 +78,34 @@ export function simulateBalls(matchId, count, token) {
     token,
   });
 }
+
+/**
+ * Fetch current user's predictions for a match.
+ * @param {string} matchId
+ * @param {string} token
+ */
+export function fetchMyPredictions(matchId, token) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`, { token });
+}
+
+/**
+ * Submit a prediction for an open over.
+ * @param {string} matchId
+ * @param {{ innings: number, over: number, bucket: '0-5' | '6-10' | '11+' }} payload
+ * @param {string} token
+ */
+export function createPrediction(matchId, payload, token) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
+    method: 'POST',
+    body: payload,
+    token,
+  });
+}
+
+/**
+ * Fetch public top-50 leaderboard for a match.
+ * @param {string} matchId
+ */
+export function fetchLeaderboard(matchId) {
+  return requestJson(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`);
+}

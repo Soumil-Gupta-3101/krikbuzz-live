@@ -12,11 +12,13 @@ const MAX_BACKOFF_MS = 8000;
  *   onBall: (ball: any) => void,
  * }} options
  */
-export function useMatchSocket({ matchId, enabled, initialLastSeq, onBall }) {
+export function useMatchSocket({ matchId, enabled, initialLastSeq, onBall, onEvent }) {
   const [status, setStatus] = useState('connecting');
   const lastSeqRef = useRef(initialLastSeq ?? 0);
   const onBallRef = useRef(onBall);
   onBallRef.current = onBall;
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
 
   useEffect(() => {
     if (initialLastSeq !== null && initialLastSeq > lastSeqRef.current) {
@@ -64,6 +66,8 @@ export function useMatchSocket({ matchId, enabled, initialLastSeq, onBall }) {
           }
           lastSeqRef.current = msg.seq;
           onBallRef.current?.(msg);
+        } else if (msg?.type) {
+          onEventRef.current?.(msg);
         }
       };
 
