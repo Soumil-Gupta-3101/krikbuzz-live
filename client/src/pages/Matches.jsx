@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { fetchMatches } from '../lib/api.js';
+import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx';
 
 export function Matches() {
   const [matches, setMatches] = useState([]);
@@ -28,30 +29,12 @@ export function Matches() {
     <div className="space-y-4">
       <h1 className="text-2xl font-bold text-[var(--text)]">Live Matches</h1>
 
-      {loading && (
-        <div
-          aria-busy="true"
-          className="h-28 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]"
-        />
-      )}
+      {loading && matches.length === 0 && <LoadingState rows={1} heightClass="h-28" />}
 
-      {!loading && error && (
-        <div className="rounded-xl border border-[var(--error)]/40 bg-[var(--surface)] p-4 text-sm">
-          <p className="text-[var(--error)]">{error}</p>
-          <button
-            type="button"
-            onClick={load}
-            className="mt-3 min-h-[44px] rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-4 py-2 font-semibold text-[var(--text)]"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {error && <ErrorState message={error} onRetry={load} />}
 
       {!loading && !error && matches.length === 0 && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--muted)]">
-          No live matches available right now.
-        </div>
+        <EmptyState message="No live matches available right now." />
       )}
 
       <div className="grid gap-4">

@@ -4,6 +4,7 @@ import { fetchBalls, fetchMatch } from '../lib/api.js';
 import { useMatchSocket } from '../lib/useMatchSocket.js';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { BallFeed } from '../components/BallFeed.jsx';
+import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '../components/States.jsx';
 
 export function Match() {
   const { id = 'demo' } = useParams();
@@ -47,15 +48,22 @@ export function Match() {
       };
     });
 
-    // Polite live-region announcement for wickets, fours, sixes, and over ends only
     if (ball.wicket) {
-      setAnnouncement(`Wicket! ${ball.wicket.playerOut} out (${ball.wicket.type}). Score ${ball.score.runs} for ${ball.score.wickets}.`);
+      setAnnouncement(
+        `Wicket! ${ball.wicket.playerOut} out (${ball.wicket.type}). Score ${ball.score.runs} for ${ball.score.wickets}.`,
+      );
     } else if (ball.runsBat === 6) {
-      setAnnouncement(`Six! ${ball.striker} hits 6. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+      setAnnouncement(
+        `Six! ${ball.striker} hits 6. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+      );
     } else if (ball.runsBat === 4) {
-      setAnnouncement(`Four! ${ball.striker} hits 4. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+      setAnnouncement(
+        `Four! ${ball.striker} hits 4. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+      );
     } else if (ball.legal && ball.ball === 6) {
-      setAnnouncement(`End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+      setAnnouncement(
+        `End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`,
+      );
     }
   }, []);
 
@@ -67,33 +75,19 @@ export function Match() {
   });
 
   if (loading && !snapshot) {
-    return (
-      <div aria-busy="true" className="space-y-4">
-        <div className="h-40 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
-        <div className="h-24 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
-      </div>
-    );
+    return <LoadingState rows={3} heightClass="h-32" />;
   }
 
   if (error && !snapshot) {
     return (
-      <div className="rounded-xl border border-[var(--error)]/40 bg-[var(--surface)] p-6">
-        <p className="text-sm text-[var(--error)]">{error}</p>
-        <div className="mt-4 flex gap-3">
-          <button
-            type="button"
-            onClick={loadInitial}
-            className="min-h-[44px] rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--primary-text)]"
-          >
-            Retry
-          </button>
-          <Link
-            to="/"
-            className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--text)]"
-          >
-            Back to matches
-          </Link>
-        </div>
+      <div className="space-y-4">
+        <ErrorState message={error} onRetry={loadInitial} />
+        <Link
+          to="/"
+          className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--text)]"
+        >
+          Back to matches
+        </Link>
       </div>
     );
   }
@@ -104,15 +98,15 @@ export function Match() {
         {announcement}
       </div>
 
+      {error && <ErrorState message={error} onRetry={loadInitial} />}
+
       <div className="flex items-center justify-between gap-2 text-xs font-semibold">
         <Link to="/" className="text-[var(--secondary)] hover:underline">
           ← All matches
         </Link>
         <span
           className={
-            wsStatus === 'connected'
-              ? 'text-[var(--success)]'
-              : 'text-[var(--warning)]'
+            wsStatus === 'connected' ? 'text-[var(--success)]' : 'text-[var(--warning)]'
           }
           aria-live="polite"
         >
@@ -124,14 +118,7 @@ export function Match() {
         </span>
       </div>
 
-      {wsStatus === 'reconnecting' && (
-        <div
-          role="status"
-          className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-sm font-medium text-[var(--warning)]"
-        >
-          Reconnecting… Live feed will catch up automatically.
-        </div>
-      )}
+      {wsStatus === 'reconnecting' && <OfflineBanner />}
 
       <Scoreboard
         match={snapshot.match}
@@ -142,7 +129,10 @@ export function Match() {
 
       <div className="grid gap-6 md:grid-cols-5">
         <div className="md:col-span-3">
-          <BallFeed balls={balls} />
+          <BallFeed
+            balls={balls}
+            emptyState={<EmptyState message="Waiting for the first ball" />}
+          />
         </div>
         <aside className="md:col-span-2">
           <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">
