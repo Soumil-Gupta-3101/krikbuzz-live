@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { fetchBalls, fetchMatch } from '../lib/api.js';
+import { useMatchSocket } from '../lib/useMatchSocket.js';
 import { Scoreboard } from '../components/Scoreboard.jsx';
 import { BallFeed } from '../components/BallFeed.jsx';
 
@@ -10,6 +11,7 @@ export function Match() {
   const [balls, setBalls] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -29,6 +31,40 @@ export function Match() {
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
+
+  const handleWsBall = useCallback((ball) => {
+    setBalls((prev) => {
+      if (prev.some((b) => b.seq === ball.seq)) return prev;
+      return [ball, ...prev].slice(0, 100);
+    });
+
+    setSnapshot((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        score: ball.score,
+        lastSeq: ball.seq,
+      };
+    });
+
+    // Polite live-region announcement for wickets, fours, sixes, and over ends only
+    if (ball.wicket) {
+      setAnnouncement(`Wicket! ${ball.wicket.playerOut} out (${ball.wicket.type}). Score ${ball.score.runs} for ${ball.score.wickets}.`);
+    } else if (ball.runsBat === 6) {
+      setAnnouncement(`Six! ${ball.striker} hits 6. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+    } else if (ball.runsBat === 4) {
+      setAnnouncement(`Four! ${ball.striker} hits 4. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+    } else if (ball.legal && ball.ball === 6) {
+      setAnnouncement(`End of over ${ball.over}. Score ${ball.score.runs} for ${ball.score.wickets}.`);
+    }
+  }, []);
+
+  const { status: wsStatus } = useMatchSocket({
+    matchId: id,
+    enabled: Boolean(snapshot),
+    initialLastSeq: snapshot?.lastSeq ?? null,
+    onBall: handleWsBall,
+  });
 
   if (loading && !snapshot) {
     return (
@@ -63,7 +99,40 @@ export function Match() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <div className="sr-only" aria-live="polite">
+        {announcement}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+        <Link to="/" className="text-[var(--secondary)] hover:underline">
+          ← All matches
+        </Link>
+        <span
+          className={
+            wsStatus === 'connected'
+              ? 'text-[var(--success)]'
+              : 'text-[var(--warning)]'
+          }
+          aria-live="polite"
+        >
+          {wsStatus === 'connected'
+            ? 'Live connected'
+            : wsStatus === 'reconnecting'
+              ? 'Reconnecting…'
+              : 'Connecting…'}
+        </span>
+      </div>
+
+      {wsStatus === 'reconnecting' && (
+        <div
+          role="status"
+          className="rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-sm font-medium text-[var(--warning)]"
+        >
+          Reconnecting… Live feed will catch up automatically.
+        </div>
+      )}
+
       <Scoreboard
         match={snapshot.match}
         score={snapshot.score}
