@@ -6,12 +6,21 @@ import {
   rebuildStateFromBalls,
 } from './engine.js';
 import { DEMO_MATCH, generateMatchScript } from './script.js';
-import { getOpenTargets as computeOpenTargets } from '../predictions/service.js';
+import {
+  calculatePredictionPoints,
+  getOpenTargets as computeOpenTargets,
+  getOverRuns,
+  reconcileOpenPredictions,
+} from '../predictions/service.js';
 import {
   ensureDemoMatch,
+  getOpenPredictions,
   getRetainedBalls,
   insertBall,
   pruneOldLoops,
+  scoreOverPredictions,
+  voidOverPredictions,
+  voidPredictionById,
 } from '../db/repos.js';
 import { log } from '../lib/log.js';
 
@@ -26,6 +35,8 @@ const RETAINED_LOOPS = 10;
  *   seed?: string,
  *   intervalMs?: number,
  *   onBall?: (ball: any, snapshot: any) => void,
+ *   onPredictionsScored?: (info: { matchId: string, scored: number, voided: number }) => void,
+ *   onPredictionWindow?: (openTargets: Array<{ innings: number, over: number }>) => void,
  * }} options
  */
 export function createMatchSimulator({
@@ -34,6 +45,8 @@ export function createMatchSimulator({
   seed = 'krikbuzz-demo-2026',
   intervalMs = 2500,
   onBall,
+  onPredictionsScored,
+  onPredictionWindow,
 }) {
   const script = generateMatchScript(seed);
   let state = createInitialMatchState();
@@ -53,11 +66,29 @@ export function createMatchSimulator({
   }
 
   /**
-   * Initialize match row and recover state from stored balls.
+   * Initialize match row, recover state from stored balls, and reconcile stale open predictions.
    */
   async function init() {
     await ensureDemoMatch(pool);
     await reloadFromDb();
+    try {
+      await reconcileOpenPredictions({
+        pool,
+        matchId,
+        balls: buffer,
+        state,
+        repos: {
+          getOpenPredictions,
+          scoreOverPredictions,
+          voidPredictionById,
+        },
+      });
+    } catch (err) {
+      log('error', 'reconcile_predictions_failed', {
+        matchId,
+        message: err?.message ?? 'Unknown error',
+      });
+    }
   }
 
   /**
@@ -96,6 +127,9 @@ export function createMatchSimulator({
         return null;
       }
 
+      const prevTargetsJson = JSON.stringify(
+        computeOpenTargets(state).map(({ innings, over }) => ({ innings, over })),
+      );
       const savedBall = { ...ball, createdAt: writeRes.createdAt ?? new Date().toISOString() };
       state = nextState;
       buffer.push(savedBall);
@@ -121,6 +155,61 @@ export function createMatchSimulator({
           log('error', 'on_ball_hook_failed', {
             matchId,
             seq: savedBall.seq,
+            message: err?.message ?? 'Unknown error',
+          });
+        }
+      }
+
+      // Score completed over or early innings end, and void unstarted overs if innings ended
+      const overFinished = savedBall.legal && savedBall.scoreLegalBalls % 6 === 0;
+      if (overFinished || nextState.inningsComplete) {
+        try {
+          let scored = 0;
+          let voided = 0;
+          const actualRuns = getOverRuns(buffer, {
+            loopNo: savedBall.loopNo,
+            innings: savedBall.innings,
+            overNo: savedBall.overNo,
+          });
+          if (actualRuns !== null) {
+            scored += await scoreOverPredictions(pool, {
+              matchId,
+              loopNo: savedBall.loopNo,
+              innings: savedBall.innings,
+              overNo: savedBall.overNo,
+              actualRuns,
+              calcPoints: calculatePredictionPoints,
+            });
+          }
+
+          if (nextState.inningsComplete && savedBall.overNo < 20) {
+            voided += await voidOverPredictions(pool, {
+              matchId,
+              loopNo: savedBall.loopNo,
+              innings: savedBall.innings,
+              overNo: savedBall.overNo + 1,
+            });
+          }
+
+          if ((scored > 0 || voided > 0) && onPredictionsScored) {
+            onPredictionsScored({ matchId, scored, voided });
+          }
+        } catch (err) {
+          log('error', 'prediction_scoring_failed', {
+            matchId,
+            seq: savedBall.seq,
+            message: err?.message ?? 'Unknown error',
+          });
+        }
+      }
+
+      const nextTargets = computeOpenTargets(state).map(({ innings, over }) => ({ innings, over }));
+      if (onPredictionWindow && JSON.stringify(nextTargets) !== prevTargetsJson) {
+        try {
+          onPredictionWindow(nextTargets);
+        } catch (err) {
+          log('error', 'on_prediction_window_failed', {
+            matchId,
             message: err?.message ?? 'Unknown error',
           });
         }

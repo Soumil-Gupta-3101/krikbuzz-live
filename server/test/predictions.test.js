@@ -14,7 +14,42 @@ function createMemoryPredictionPool() {
   const predictions = [];
   let predId = 1;
 
+  const client = {
+    async query(sql, params = []) {
+      if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (sql.includes('SELECT id, bucket') && sql.includes('FROM predictions')) {
+        const [match_id, loop_no, innings, over_no] = params;
+        return {
+          rows: predictions.filter(
+            (p) =>
+              p.match_id === match_id &&
+              p.loop_no === loop_no &&
+              p.innings === innings &&
+              p.over_no === over_no &&
+              p.status === 'open',
+          ),
+        };
+      }
+      if (sql.includes('UPDATE predictions') && sql.includes("SET status = 'scored'")) {
+        const [points, id] = params;
+        const row = predictions.find((p) => p.id === id && p.status === 'open');
+        if (!row) return { rowCount: 0 };
+        row.status = 'scored';
+        row.points = points;
+        return { rowCount: 1 };
+      }
+      throw new Error(`Unexpected client SQL: ${sql}`);
+    },
+    release() {},
+  };
+
   return {
+    predictions,
+    async connect() {
+      return client;
+    },
     async query(sql, params = []) {
       if (sql.startsWith('INSERT INTO matches')) return { rows: [] };
       if (sql.startsWith('SELECT match_id, seq')) {
@@ -76,6 +111,36 @@ function createMemoryPredictionPool() {
         };
         predictions.push(row);
         return { rows: [row] };
+      }
+      if (sql.includes("status = 'open'") && sql.includes('ORDER BY id ASC')) {
+        return {
+          rows: predictions.filter((p) => p.match_id === params[0] && p.status === 'open'),
+        };
+      }
+      if (sql.includes('UPDATE predictions') && sql.includes("SET status = 'void'") && params.length === 1) {
+        const row = predictions.find((p) => p.id === params[0] && p.status === 'open');
+        if (!row) return { rowCount: 0 };
+        row.status = 'void';
+        row.points = 0;
+        return { rowCount: 1 };
+      }
+      if (sql.includes('UPDATE predictions') && sql.includes("SET status = 'void'") && params.length === 4) {
+        const [match_id, loop_no, innings, over_no] = params;
+        let count = 0;
+        for (const p of predictions) {
+          if (
+            p.match_id === match_id &&
+            p.loop_no === loop_no &&
+            p.innings === innings &&
+            p.over_no === over_no &&
+            p.status === 'open'
+          ) {
+            p.status = 'void';
+            p.points = 0;
+            count += 1;
+          }
+        }
+        return { rowCount: count };
       }
       if (sql.includes('FROM predictions') && sql.includes('WHERE match_id = $1 AND user_id = $2')) {
         return {
@@ -180,5 +245,77 @@ describe('prediction rules and API', () => {
       .set('Authorization', `Bearer ${fanToken}`);
     expect(mine.status).toBe(200);
     expect(mine.body.predictions).toHaveLength(1);
+  });
+
+  it('scores completed over once, voids unstarted overs on restart, and handles loop change', async () => {
+    const jwtSecret = 'test-jwt-secret-at-least-32-chars-long';
+    const pool = createMemoryPredictionPool();
+    let scoredEvents = 0;
+    const simulator = createMatchSimulator({
+      pool,
+      seed: 'score-test-seed',
+      onPredictionsScored: () => {
+        scoredEvents += 1;
+      },
+    });
+    await simulator.init();
+    const app = createApp({ pool, simulator, jwtSecret });
+    const fanToken = signAuthToken({ id: 'fan-1', role: 'fan' }, jwtSecret);
+
+    // Predict over 1 before any ball is emitted
+    const predRes = await request(app)
+      .post('/api/matches/demo/predictions')
+      .set('Authorization', `Bearer ${fanToken}`)
+      .send({ innings: 1, over: 1, bucket: '6-10' });
+    expect(predRes.status).toBe(201);
+
+    // Step until over 1 finishes (6 legal balls)
+    while (simulator.getSnapshot().score.overs !== '1.0') {
+      await simulator.step();
+    }
+    expect(pool.predictions[0].status).toBe('scored');
+    expect([0, 3, 10]).toContain(pool.predictions[0].points);
+    const firstScoredPoints = pool.predictions[0].points;
+    expect(scoredEvents).toBe(1);
+
+    // Insert a stale open prediction for an over in loop 0 (past) with no balls,
+    // and another stale open prediction for over 1 (already completed)
+    pool.predictions.push(
+      {
+        id: 99,
+        user_id: 'fan-2',
+        match_id: 'demo',
+        loop_no: 0,
+        innings: 1,
+        over_no: 5,
+        bucket: '0-5',
+        status: 'open',
+        points: null,
+        created_at: new Date(),
+      },
+      {
+        id: 100,
+        user_id: 'fan-2',
+        match_id: 'demo',
+        loop_no: 1,
+        innings: 1,
+        over_no: 1,
+        bucket: '6-10',
+        status: 'open',
+        points: null,
+        created_at: new Date(),
+      },
+    );
+
+    // Restart simulator -> reconciles stale open rows
+    const simRestarted = createMatchSimulator({ pool, seed: 'score-test-seed' });
+    await simRestarted.init();
+
+    const voidRow = pool.predictions.find((p) => p.id === 99);
+    const scoredRow = pool.predictions.find((p) => p.id === 100);
+    expect(voidRow.status).toBe('void');
+    expect(voidRow.points).toBe(0);
+    expect(scoredRow.status).toBe('scored');
+    expect(scoredRow.points).toBe(firstScoredPoints);
   });
 });

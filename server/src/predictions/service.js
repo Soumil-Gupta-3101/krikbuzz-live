@@ -106,3 +106,80 @@ export function getOverRuns(balls, { loopNo, innings, overNo }) {
   if (overBalls.length === 0) return null;
   return overBalls.reduce((sum, b) => sum + b.runsBat + b.extras, 0);
 }
+
+/**
+ * Determine whether a target (loopNo, innings, overNo) is strictly in the past
+ * relative to the current match state.
+ * @param {{ loopNo: number, innings: number, overNo: number }} pred
+ * @param {{ loopNo: number, innings: number, legalBalls: number, inningsComplete: boolean }} state
+ */
+export function isTargetPast(pred, state) {
+  if (pred.loopNo < state.loopNo) return true;
+  if (pred.loopNo > state.loopNo) return false;
+  if (pred.innings < state.innings) return true;
+  if (pred.innings > state.innings) return false;
+  if (state.inningsComplete) return true;
+  const currentOver = Math.floor(state.legalBalls / 6) + 1;
+  return pred.over < currentOver;
+}
+
+/**
+ * Reconcile stale open predictions at startup or innings end:
+ * score overs that have recorded balls and are complete/past, and void past overs with no balls.
+ * @param {{
+ *   pool: import('pg').Pool,
+ *   matchId: string,
+ *   balls: Array<any>,
+ *   state: any,
+ *   repos: {
+ *     getOpenPredictions: Function,
+ *     scoreOverPredictions: Function,
+ *     voidPredictionById: Function,
+ *   },
+ * }} params
+ * @returns {Promise<{ scored: number, voided: number }>}
+ */
+export async function reconcileOpenPredictions({ pool, matchId, balls, state, repos }) {
+  const openRows = await repos.getOpenPredictions(pool, matchId);
+  if (openRows.length === 0) return { scored: 0, voided: 0 };
+
+  let scored = 0;
+  let voided = 0;
+  const scoredKeys = new Set();
+
+  for (const row of openRows) {
+    const key = `${row.loopNo}:${row.innings}:${row.over}`;
+    const overBalls = balls.filter(
+      (b) => b.loopNo === row.loopNo && b.innings === row.innings && b.overNo === row.over,
+    );
+
+    const legalCount = overBalls.filter((b) => b.legal).length;
+    const past = isTargetPast(row, state);
+    const overCompleted =
+      legalCount >= 6 ||
+      (overBalls.length > 0 && past) ||
+      (overBalls.length > 0 &&
+        state.inningsComplete &&
+        row.loopNo === state.loopNo &&
+        row.innings === state.innings);
+
+    if (overCompleted) {
+      if (!scoredKeys.has(key)) {
+        scoredKeys.add(key);
+        const actualRuns = overBalls.reduce((sum, b) => sum + b.runsBat + b.extras, 0);
+        scored += await repos.scoreOverPredictions(pool, {
+          matchId,
+          loopNo: row.loopNo,
+          innings: row.innings,
+          overNo: row.over,
+          actualRuns,
+          calcPoints: calculatePredictionPoints,
+        });
+      }
+    } else if (past && overBalls.length === 0) {
+      voided += await repos.voidPredictionById(pool, row.id);
+    }
+  }
+
+  return { scored, voided };
+}
