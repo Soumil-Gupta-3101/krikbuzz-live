@@ -1,5 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
+import { formatTemplateCommentary } from '../ai/commentary.js';
 import { requireAdmin, requireAuth } from '../auth/middleware.js';
 import { AppError } from '../lib/errors.js';
 import { formatScore } from './engine.js';
@@ -48,6 +49,7 @@ function formatBallResponse(b) {
       legalBalls: b.scoreLegalBalls,
       target: b.target,
     }),
+    commentary: b.commentary ?? formatTemplateCommentary(b),
     createdAt: b.createdAt,
   };
 }

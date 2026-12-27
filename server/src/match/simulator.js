@@ -23,6 +23,7 @@ import {
   voidPredictionById,
 } from '../db/repos.js';
 import { log } from '../lib/log.js';
+import { formatTemplateCommentary } from '../ai/commentary.js';
 
 const RETAINED_LOOPS = 10;
 
@@ -130,7 +131,11 @@ export function createMatchSimulator({
       const prevTargetsJson = JSON.stringify(
         computeOpenTargets(state).map(({ innings, over }) => ({ innings, over })),
       );
-      const savedBall = { ...ball, createdAt: writeRes.createdAt ?? new Date().toISOString() };
+      const savedBall = {
+        ...ball,
+        commentary: formatTemplateCommentary(ball),
+        createdAt: writeRes.createdAt ?? new Date().toISOString(),
+      };
       state = nextState;
       buffer.push(savedBall);
 
