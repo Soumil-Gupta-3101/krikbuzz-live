@@ -3,10 +3,16 @@ import { config } from './config.js';
 import { createApp } from './app.js';
 import { closePool, getPool } from './db/pool.js';
 import { createMatchSimulator } from './match/simulator.js';
+import { createWsHub } from './realtime/hub.js';
 import { log } from './lib/log.js';
 
 /** @type {ReturnType<typeof createMatchSimulator> | undefined} */
 let simulator;
+/** @type {ReturnType<typeof createWsHub> | undefined} */
+let hub;
+
+const app = createApp();
+const server = http.createServer(app);
 
 if (config.DATABASE_URL) {
   const pool = getPool();
@@ -14,15 +20,21 @@ if (config.DATABASE_URL) {
     pool,
     seed: config.SIM_SEED,
     intervalMs: config.BALL_INTERVAL_MS,
+    onBall: (ball) => {
+      hub?.broadcastBall(ball);
+    },
   });
   await simulator.init();
+  hub = createWsHub({ server, simulator });
   simulator.start();
 } else {
   log('warn', 'simulator_skipped_no_db');
 }
 
-const app = createApp({ simulator });
-const server = http.createServer(app);
+// Re-mount app with simulator now that simulator is initialized
+const wiredApp = createApp({ simulator });
+server.removeAllListeners('request');
+server.on('request', wiredApp);
 
 server.listen(config.PORT, () => {
   log('info', 'server_started', {
@@ -34,6 +46,7 @@ server.listen(config.PORT, () => {
 async function shutdown(signal) {
   log('info', 'server_stopping', { signal });
   simulator?.stop();
+  hub?.close();
   server.close(async () => {
     await closePool();
     process.exit(0);
