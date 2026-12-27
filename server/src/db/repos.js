@@ -417,3 +417,57 @@ export async function getLeaderboard(pool, matchId) {
     total: Number(r.total),
   }));
 }
+
+/**
+ * Fetch the last N chat messages for a match, ordered oldest to newest.
+ * @param {import('pg').Pool} pool
+ * @param {string} matchId
+ * @param {number} [limit]
+ */
+export async function getChatMessages(pool, matchId, limit = 50) {
+  const res = await pool.query(
+    `SELECT c.id, c.match_id, c.user_id, u.name AS user_name, c.text, c.created_at
+     FROM chat_messages c
+     JOIN users u ON u.id = c.user_id
+     WHERE c.match_id = $1
+     ORDER BY c.id DESC
+     LIMIT $2`,
+    [matchId, limit],
+  );
+  return res.rows.reverse().map((r) => ({
+    id: Number(r.id),
+    matchId: r.match_id,
+    userId: r.user_id,
+    userName: r.user_name,
+    text: r.text,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+  }));
+}
+
+/**
+ * Insert a new chat message and return it with author name.
+ * @param {import('pg').Pool} pool
+ * @param {{ matchId: string, userId: string, text: string }} input
+ */
+export async function insertChatMessage(pool, { matchId, userId, text }) {
+  const res = await pool.query(
+    `WITH inserted AS (
+       INSERT INTO chat_messages (match_id, user_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING id, match_id, user_id, text, created_at
+     )
+     SELECT i.id, i.match_id, i.user_id, u.name AS user_name, i.text, i.created_at
+     FROM inserted i
+     JOIN users u ON u.id = i.user_id`,
+    [matchId, userId, text],
+  );
+  const r = res.rows[0];
+  return {
+    id: Number(r.id),
+    matchId: r.match_id,
+    userId: r.user_id,
+    userName: r.user_name,
+    text: r.text,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+  };
+}

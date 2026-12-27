@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { config } from './config.js';
 import { createAuthRouter } from './auth/routes.js';
+import { createChatRouter } from './chat/routes.js';
 import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
 import { createRateLimitMiddleware } from './lib/rateLimit.js';
@@ -21,10 +22,19 @@ const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
  *   pool?: import('pg').Pool,
  *   jwtSecret?: string,
  *   authLimiter?: import('express').RequestHandler,
+ *   moderateMessage?: (text: string) => Promise<{ allowed: boolean, reason?: string }>,
+ *   onChatMessage?: (message: any) => void,
  * }} [deps]
  * @returns {import('express').Express}
  */
-export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, authLimiter } = {}) {
+export function createApp({
+  simulator,
+  pool,
+  jwtSecret = config.JWT_SECRET,
+  authLimiter,
+  moderateMessage,
+  onChatMessage,
+} = {}) {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -55,6 +65,10 @@ export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, auth
         createPredictionRouter({ pool, simulator, jwtSecret }),
       );
       app.use('/api/matches/:id/leaderboard', createLeaderboardRouter({ pool }));
+      app.use(
+        '/api/matches/:id/chat',
+        createChatRouter({ pool, jwtSecret, moderateMessage, onChatMessage }),
+      );
     }
   }
 
