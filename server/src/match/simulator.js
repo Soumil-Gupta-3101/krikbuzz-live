@@ -38,6 +38,7 @@ const RETAINED_LOOPS = 10;
  *   onBall?: (ball: any, snapshot: any) => void,
  *   onPredictionsScored?: (info: { matchId: string, scored: number, voided: number }) => void,
  *   onPredictionWindow?: (openTargets: Array<{ innings: number, over: number }>) => void,
+ *   getCommentary?: (ball: any) => string,
  * }} options
  */
 export function createMatchSimulator({
@@ -48,6 +49,7 @@ export function createMatchSimulator({
   onBall,
   onPredictionsScored,
   onPredictionWindow,
+  getCommentary,
 }) {
   const script = generateMatchScript(seed);
   let state = createInitialMatchState();
@@ -133,7 +135,7 @@ export function createMatchSimulator({
       );
       const savedBall = {
         ...ball,
-        commentary: formatTemplateCommentary(ball),
+        commentary: getCommentary ? getCommentary(ball) : formatTemplateCommentary(ball),
         createdAt: writeRes.createdAt ?? new Date().toISOString(),
       };
       state = nextState;
@@ -315,6 +317,9 @@ export function createMatchSimulator({
     getBallsSince,
     get scriptHash() {
       return script.scriptHash;
+    },
+    get script() {
+      return script;
     },
     get scriptLength() {
       return script.entries.length;

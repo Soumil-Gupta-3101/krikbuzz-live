@@ -471,3 +471,43 @@ export async function insertChatMessage(pool, { matchId, userId, text }) {
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
   };
 }
+
+/**
+ * Load all cached commentary lines for a script hash.
+ * @param {import('pg').Pool} pool
+ * @param {string} scriptHash
+ * @returns {Promise<Map<number, string>>}
+ */
+export async function getCommentaryCache(pool, scriptHash) {
+  const res = await pool.query(
+    `SELECT script_index, text
+     FROM commentary_cache
+     WHERE script_hash = $1`,
+    [scriptHash],
+  );
+  const map = new Map();
+  for (const r of res.rows) {
+    map.set(Number(r.script_index), r.text);
+  }
+  return map;
+}
+
+/**
+ * Insert or update cached commentary lines for a script hash.
+ * @param {import('pg').Pool} pool
+ * @param {string} scriptHash
+ * @param {Array<{ scriptIndex: number, text: string }>} items
+ * @returns {Promise<void>}
+ */
+export async function upsertCommentaryCache(pool, scriptHash, items) {
+  if (items.length === 0) return;
+  for (const item of items) {
+    await pool.query(
+      `INSERT INTO commentary_cache (script_hash, script_index, text)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (script_hash, script_index) DO UPDATE
+       SET text = EXCLUDED.text`,
+      [scriptHash, item.scriptIndex, item.text],
+    );
+  }
+}
