@@ -9,6 +9,7 @@ import { AppError } from './lib/errors.js';
 import { log } from './lib/log.js';
 import { createRateLimitMiddleware } from './lib/rateLimit.js';
 import { createMatchRouter } from './match/routes.js';
+import { createPredictionRouter } from './predictions/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '../../client/dist');
@@ -48,6 +49,12 @@ export function createApp({ simulator, pool, jwtSecret = config.JWT_SECRET, auth
 
   if (simulator) {
     app.use('/api/matches', createMatchRouter({ simulator, pool, jwtSecret }));
+    if (pool) {
+      app.use(
+        '/api/matches/:id/predictions',
+        createPredictionRouter({ pool, simulator, jwtSecret }),
+      );
+    }
   }
 
   // Unknown /api routes must always return JSON 404, never the React page.

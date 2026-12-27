@@ -76,7 +76,7 @@ describe('match read endpoints', () => {
     expect(detailRes.body.lastSeq).toBe(3);
     expect(detailRes.body.batters).toHaveLength(2);
     expect(detailRes.body.bowler).toHaveProperty('name');
-    expect(detailRes.body.openTargets).toEqual([]);
+    expect(detailRes.body.openTargets).toEqual([{ innings: 1, over: 2 }]);
 
     const ballsAll = await request(app).get('/api/matches/demo/balls');
     expect(ballsAll.status).toBe(200);

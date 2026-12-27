@@ -90,7 +90,7 @@ export function createMatchRouter({ simulator, pool, jwtSecret }) {
       score: snapshot.score,
       batters: snapshot.batters,
       bowler: snapshot.bowler,
-      openTargets: [],
+      openTargets: snapshot.openTargets ?? [],
       lastSeq: snapshot.lastSeq,
     });
   });

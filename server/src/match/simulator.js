@@ -6,6 +6,7 @@ import {
   rebuildStateFromBalls,
 } from './engine.js';
 import { DEMO_MATCH, generateMatchScript } from './script.js';
+import { getOpenTargets as computeOpenTargets } from '../predictions/service.js';
 import {
   ensureDemoMatch,
   getRetainedBalls,
@@ -165,8 +166,16 @@ export function createMatchSimulator({
       score,
       batters: activeBatters,
       bowler: activeBowler,
+      openTargets: computeOpenTargets(state).map(({ innings, over }) => ({ innings, over })),
       lastSeq: state.seq,
     };
+  }
+
+  /**
+   * Return currently open prediction targets with server-derived loopNo.
+   */
+  function getOpenTargets() {
+    return computeOpenTargets(state);
   }
 
   /**
@@ -208,6 +217,7 @@ export function createMatchSimulator({
     start,
     stop,
     getSnapshot,
+    getOpenTargets,
     getBallsSince,
     get scriptHash() {
       return script.scriptHash;

@@ -238,3 +238,182 @@ export async function findUserById(pool, id) {
   );
   return res.rows[0] ?? null;
 }
+
+/**
+ * Map a predictions row to camelCase domain object.
+ * @param {Record<string, any>} r
+ */
+function mapPredictionRow(r) {
+  return {
+    id: Number(r.id),
+    userId: r.user_id,
+    matchId: r.match_id,
+    loopNo: Number(r.loop_no),
+    innings: Number(r.innings),
+    over: Number(r.over_no),
+    bucket: r.bucket,
+    status: r.status,
+    points: r.points !== null && r.points !== undefined ? Number(r.points) : null,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+  };
+}
+
+/**
+ * Create a prediction. Returns null on unique constraint violation (duplicate).
+ * @param {import('pg').Pool} pool
+ * @param {{ userId: string, matchId: string, loopNo: number, innings: number, overNo: number, bucket: string }} input
+ */
+export async function createPrediction(pool, { userId, matchId, loopNo, innings, overNo, bucket }) {
+  try {
+    const res = await pool.query(
+      `INSERT INTO predictions (user_id, match_id, loop_no, innings, over_no, bucket, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'open')
+       RETURNING id, user_id, match_id, loop_no, innings, over_no, bucket, status, points, created_at`,
+      [userId, matchId, loopNo, innings, overNo, bucket],
+    );
+    return mapPredictionRow(res.rows[0]);
+  } catch (err) {
+    if (err?.code === '23505') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * List a user's predictions for a match, newest first.
+ * @param {import('pg').Pool} pool
+ * @param {string} matchId
+ * @param {string} userId
+ */
+export async function getUserPredictions(pool, matchId, userId) {
+  const res = await pool.query(
+    `SELECT id, user_id, match_id, loop_no, innings, over_no, bucket, status, points, created_at
+     FROM predictions
+     WHERE match_id = $1 AND user_id = $2
+     ORDER BY id DESC
+     LIMIT 50`,
+    [matchId, userId],
+  );
+  return res.rows.map(mapPredictionRow);
+}
+
+/**
+ * Fetch all open predictions for a match.
+ * @param {import('pg').Pool} pool
+ * @param {string} matchId
+ */
+export async function getOpenPredictions(pool, matchId) {
+  const res = await pool.query(
+    `SELECT id, user_id, match_id, loop_no, innings, over_no, bucket, status, points, created_at
+     FROM predictions
+     WHERE match_id = $1 AND status = 'open'
+     ORDER BY id ASC`,
+    [matchId],
+  );
+  return res.rows.map(mapPredictionRow);
+}
+
+/**
+ * Score all open predictions for a completed over in a single transaction.
+ * @param {import('pg').Pool} pool
+ * @param {{ matchId: string, loopNo: number, innings: number, overNo: number, actualRuns: number, calcPoints: (bucket: any, runs: number) => number }} params
+ * @returns {Promise<number>} Number of rows scored
+ */
+export async function scoreOverPredictions(
+  pool,
+  { matchId, loopNo, innings, overNo, actualRuns, calcPoints },
+) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const openRes = await client.query(
+      `SELECT id, bucket
+       FROM predictions
+       WHERE match_id = $1 AND loop_no = $2 AND innings = $3 AND over_no = $4 AND status = 'open'
+       FOR UPDATE`,
+      [matchId, loopNo, innings, overNo],
+    );
+
+    let scoredCount = 0;
+    for (const row of openRes.rows) {
+      const pts = calcPoints(row.bucket, actualRuns);
+      const upd = await client.query(
+        `UPDATE predictions
+         SET status = 'scored', points = $1
+         WHERE id = $2 AND status = 'open'`,
+        [pts, row.id],
+      );
+      scoredCount += upd.rowCount ?? 0;
+    }
+
+    await client.query('COMMIT');
+    return scoredCount;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Void a single open prediction by id (or all open predictions for a never-started over).
+ * @param {import('pg').Pool} pool
+ * @param {number} predictionId
+ */
+export async function voidPredictionById(pool, predictionId) {
+  const res = await pool.query(
+    `UPDATE predictions
+     SET status = 'void', points = 0
+     WHERE id = $1 AND status = 'open'`,
+    [predictionId],
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
+ * Void all open predictions for a specific (matchId, loopNo, innings, overNo).
+ * @param {import('pg').Pool} pool
+ * @param {{ matchId: string, loopNo: number, innings: number, overNo: number }} target
+ */
+export async function voidOverPredictions(pool, { matchId, loopNo, innings, overNo }) {
+  const res = await pool.query(
+    `UPDATE predictions
+     SET status = 'void', points = 0
+     WHERE match_id = $1 AND loop_no = $2 AND innings = $3 AND over_no = $4 AND status = 'open'`,
+    [matchId, loopNo, innings, overNo],
+  );
+  return res.rowCount ?? 0;
+}
+
+/**
+ * Compute top-50 leaderboard for a match from scored predictions.
+ * @param {import('pg').Pool} pool
+ * @param {string} matchId
+ */
+export async function getLeaderboard(pool, matchId) {
+  const res = await pool.query(
+    `SELECT
+       u.id AS user_id,
+       u.name,
+       COALESCE(SUM(p.points), 0)::int AS points,
+       COALESCE(SUM(CASE WHEN p.points = 10 THEN 1 ELSE 0 END), 0)::int AS correct,
+       COUNT(p.id)::int AS total
+     FROM predictions p
+     JOIN users u ON u.id = p.user_id
+     WHERE p.match_id = $1 AND p.status = 'scored'
+     GROUP BY u.id, u.name
+     ORDER BY points DESC, correct DESC, u.name ASC
+     LIMIT 50`,
+    [matchId],
+  );
+  return res.rows.map((r, idx) => ({
+    rank: idx + 1,
+    userId: r.user_id,
+    name: r.name,
+    points: Number(r.points),
+    correct: Number(r.correct),
+    total: Number(r.total),
+  }));
+}
