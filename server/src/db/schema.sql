@@ -80,3 +80,37 @@ CREATE INDEX IF NOT EXISTS idx_predictions_match_user
 
 CREATE INDEX IF NOT EXISTS idx_chat_messages_match_id_desc
   ON chat_messages (match_id, id DESC);
+
+-- Express is the sole API/auth boundary; lock down Supabase Data API (PostgREST) roles.
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.balls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.predictions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.commentary_cache ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON TABLE
+      public.users,
+      public.matches,
+      public.balls,
+      public.predictions,
+      public.chat_messages,
+      public.commentary_cache
+    FROM anon;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON TABLE
+      public.users,
+      public.matches,
+      public.balls,
+      public.predictions,
+      public.chat_messages,
+      public.commentary_cache
+    FROM authenticated;
+  END IF;
+END
+$$;

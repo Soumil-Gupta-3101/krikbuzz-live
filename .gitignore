@@ -7,3 +7,6 @@ logs/
 *.log
 docs/memory.md
 docs/phases.md
+docs/prd.md
+docs/rules.md
+docs/design.md

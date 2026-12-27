@@ -62,7 +62,7 @@ See `.env.example` for dummy values. Variables for features not yet built are op
 
 | Phase | Feature | Status |
 |---|---|---|
-| 0 | Foundation, health check, client placeholder, DB schema | Built locally (pending deploy & DB apply) |
+| 0 | Foundation, health check, client placeholder, DB schema & RLS lockdown | Built locally & DB migrated (pending Render deploy) |
 | 1 | Match engine, simulator, match & ball endpoints | Pending |
 | 2 | WebSocket hub, replay, live scoreboard & feed | Pending |
 | 3 | Auth, roles, admin simulate | Pending |
